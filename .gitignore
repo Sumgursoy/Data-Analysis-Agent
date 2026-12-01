@@ -30,3 +30,8 @@ backend/storage/*.log*
 
 # Build çıktısı
 frontend/*.tsbuildinfo
+
+# Eval — session'lar geçici; ham koşu kayıtları büyük (tool çıktıları içeriyor).
+# puanlar.jsonl, ozet.json, hakem_kararlari.json ve EVAL.md commit'lenir.
+evals/.storage/
+evals/sonuclar/**/ham_*.jsonl

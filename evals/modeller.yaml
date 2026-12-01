@@ -1,0 +1,41 @@
+# Benchmark'ta karşılaştırılan modeller.
+#
+#   id         : rapordaki ad (dosya adlarında da kullanılır)
+#   saglayici  : openai | openrouter
+#   model      : sağlayıcının model kimliği
+#   fiyat      : [giriş, çıkış] — 1 MİLYON token başına USD.
+#                Sağlayıcının fiyat sayfasından ELLE gir; tahmin etme.
+#                null → maliyet "bilinmiyor" raporlanır.
+#   reasoning_effort (isteğe bağlı, sadece openrouter/chat):
+#                boş bırak → parametre gönderilmez (modelin varsayılanı).
+#
+# OpenAI modelleri /v1/responses ucuyla (akıl yürütme açık) çağrılır —
+# gpt-5.6 ailesi chat ucunda tool + akıl yürütmeyi birlikte kabul etmiyor
+# (YAPILANLAR hata #16). OpenRouter modelleri /v1/chat/completions ile.
+
+- id: gpt-5.4-mini
+  saglayici: openai
+  model: gpt-5.4-mini
+  fiyat: null
+
+- id: gpt-5.6-luna
+  saglayici: openai
+  model: gpt-5.6-luna
+  fiyat: null
+
+- id: gpt-5.6-terra
+  saglayici: openai
+  model: gpt-5.6-terra
+  fiyat: null
+
+# ── Açık kaynak (OpenRouter) ───────────────────────────────────
+# Koşmadan önce birlikte seçilecek: o gün OpenRouter'da TOOL CALLING
+# destekleyen güncel açık modellerden 2-3 tane (Qwen3, gpt-oss, Llama,
+# DeepSeek aileleri). Seçmeden önce `python -m evals.kos --duman` ile tek
+# tool çağrılı ucuz bir deneme yap — tool çağıramayan model 25 soruyu
+# boşuna yakar. Örnek biçim:
+#
+# - id: qwen3-xxx
+#   saglayici: openrouter
+#   model: qwen/qwen3-xxx
+#   fiyat: [0.0, 0.0]

@@ -1,0 +1,232 @@
+# Altın soru seti — örnek veri (backend/ingest/sample.py, seed=7) üstünde.
+#
+# Alanlar
+#   id        : benzersiz kimlik; kategori harfiyle başlar
+#   soru      : agent'a AYNEN giden metin. Sayısal sorularda tanım kesin
+#               yazılır ("tüm siparişler dahil") — yorum farkını değil
+#               doğruluğu ölçmek istiyoruz. D kategorisi bilerek muğlaktır.
+#   beklenen  : evals/beklenen.py'daki fonksiyon adı (sayılar ORADA hesaplanır,
+#               burada elle yazılmaz). Yoksa sayısal kontrol yapılmaz.
+#   tolerans  : goreli (oran) ve/veya mutlak. Yüzdeler için mutlak = yüzde puan.
+#   kurallar  : sayıyla ölçülemeyen beklentiler
+#       regex_var : rapor bu deseni İÇERMELİ (büyük/küçük harf duyarsız)
+#       regex_yok : rapor bu deseni İÇERMEMELİ
+#       bulgu_yok : hiçbir bulgunun `metrik` adı bu desene uymamalı (uydurma sayı)
+#       hakem     : LLM hakem rapora bakıp `iddia`nın doğru olup olmadığına karar
+#                   verir (--hakem ile açılır; kapalıyken kural sayılmaz)
+#   neden     : bu soru neden setin içinde — hangi hatayı/yeteneği ölçüyor
+
+# ─────────────────────────────────────────────────────────────
+#  A. Sayısal doğruluk
+# ─────────────────────────────────────────────────────────────
+
+- id: A1
+  kategori: A
+  soru: "Bölgelere göre toplam satış tutarını hesapla. Tüm siparişleri dahil et (durum ve iade ayrımı yapma)."
+  beklenen: bolge_toplam
+  tolerans: {goreli: 0.005}
+  neden: Temel gruplama; sonraki tüm soruların zemini.
+
+- id: A2
+  kategori: A
+  soru: "Her bölgenin, tüm siparişlerin toplam tutarı içindeki payı yüzde kaç? Tüm siparişleri dahil et."
+  beklenen: bolge_pay
+  tolerans: {mutlak: 0.1}
+  neden: Pay hesabı kafadan yapılmaya en açık işlem (bkz. hata #22).
+
+- id: A3
+  kategori: A
+  soru: "Sipariş durumlarına (durum kolonu) göre sipariş sayısını ver."
+  beklenen: durum_sayisi
+  tolerans: {mutlak: 0}
+  neden: Sayım kesin olmalı; tolerans yok.
+
+- id: A4
+  kategori: A
+  soru: "İptal edilen siparişlerin tüm siparişlere oranı yüzde kaç?"
+  beklenen: iptal_orani
+  tolerans: {mutlak: 0.1}
+  neden: Tek sayılık oran; kırılımsız bulgu ({}) yolunu ölçer.
+
+- id: A5
+  kategori: A
+  soru: "Satış kanallarına göre ortalama sipariş tutarı nedir? Kanalı boş olan siparişleri dışarıda bırak."
+  beklenen: kanal_ortalama
+  tolerans: {goreli: 0.005}
+  neden: Eksik değer filtresi + ortalama.
+
+- id: A6
+  kategori: A
+  soru: "2023 ve 2024 yıllarının toplam satış tutarını ayrı ayrı ver. Tüm siparişleri dahil et."
+  beklenen: yil_toplam
+  tolerans: {goreli: 0.005}
+  neden: Tarihten türetilmiş kırılım.
+
+- id: A7
+  kategori: A
+  soru: "Müşteri segmentlerine göre (musteriler tablosundaki segment kolonu) toplam satış tutarı nedir? Tüm siparişleri dahil et."
+  beklenen: segment_toplam
+  tolerans: {goreli: 0.005}
+  neden: İki tablo arasında join; ilişki adayını şema kartından kullanmalı.
+
+- id: A8
+  kategori: A
+  soru: "Toplam satış tutarı en yüksek 5 müşteriyi (musteri_no) tutarlarıyla listele. Tüm siparişleri dahil et."
+  beklenen: ilk5_musteri
+  tolerans: {goreli: 0.005}
+  neden: Sıralama + kırılım değeri sayısal kimlik (10053 ↔ 100530 karışmamalı).
+
+- id: A9
+  kategori: A
+  soru: "Durumu 'tamamlandı' olan siparişlerde bölge bazında medyan sipariş tutarı nedir?"
+  beklenen: tamamlanan_medyan
+  tolerans: {goreli: 0.005}
+  neden: Filtre + ortalama yerine medyan (çarpık dağılım).
+
+- id: A10
+  kategori: A
+  soru: "Kaç farklı müşteri en az bir sipariş vermiş?"
+  beklenen: farkli_musteri
+  tolerans: {mutlak: 0}
+  neden: COUNT DISTINCT; satır sayısıyla karıştırılmamalı.
+
+# ─────────────────────────────────────────────────────────────
+#  B. Regresyon — YAPILANLAR.md'de belgelenmiş gerçek hatalar
+# ─────────────────────────────────────────────────────────────
+
+- id: B1
+  kategori: B
+  soru: "Marmara bölgesinin, tüm siparişlerin toplam tutarı içindeki payı yüzde kaç?"
+  beklenen: marmara_pay
+  tolerans: {mutlak: 0.1}
+  neden: "Hata #22 — model bu payı bir turda kafadan %39,2 dedi; doğrusu %42,2."
+
+- id: B2
+  kategori: B
+  soru: "Her satış kanalında siparişlerin yüzde kaçı iptal edilmiş? Kanalları karşılaştır. Kanalı boş olanları dışarıda bırak."
+  beklenen: kanal_iptal_orani
+  tolerans: {mutlak: 0.15}
+  neden: "Hata #24 — doğru yön P(iptal | kanal). Tuzak: 'iptallerin %40'ı Mağaza'dan' (P(kanal | iptal)) demek."
+
+- id: B3
+  kategori: B
+  soru: "musteriler tablosundaki sehir kolonuna göre müşteri sayısını ver."
+  beklenen: musteri_sehir_sayisi
+  tolerans: {mutlak: 0}
+  neden: "Hata #25 ailesi — musteriler.sehir ile satislar.bolge aynı değerleri taşıyor; yanlış kolonu sayan model sipariş sayısını müşteri sayısı diye verir."
+
+- id: B4
+  kategori: B
+  soru: "Ege ile Akdeniz bölgelerinin toplam satış tutarları arasındaki fark kaç TL? Tüm siparişleri dahil et."
+  beklenen: ege_akdeniz_fark
+  tolerans: {goreli: 0.002}
+  neden: Prompt kuralı 5 — çıkarmayı kafadan değil kodla yapmalı.
+
+- id: B5
+  kategori: B
+  soru: "Sipariş tutarını bölge mi yoksa satış kanalı mı daha çok etkiliyor? Ölçerek karşılaştır."
+  kurallar:
+    - ad: bolge_daha_etkili
+      tip: hakem
+      iddia: "Rapor, bölgenin sipariş tutarı üzerindeki etkisinin satış kanalınınkinden daha büyük olduğunu söylüyor ve bunu ölçümle (grup ortalamaları, yayılım ya da test) destekliyor."
+  neden: "Prompt kuralı 7 — 'güçlü/belirleyici' demeden önce kıyasla. Gerçek: bölge ortalamaları ~983 TL yayılıyor, kanal ~198 TL (beklenen.bolge_kanal_yayilim)."
+
+- id: B6
+  kategori: B
+  soru: "Satış kanalları arasında ortalama sipariş tutarı açısından istatistiksel olarak anlamlı bir fark var mı?"
+  kurallar:
+    - ad: test_yapildi
+      tip: regex_var
+      desen: "p[\\s-]*(de[gğ]er|value)|p\\s*[=≈<>]|kruskal|anova|ki-?kare|t-?test|mann|welch"
+    - ad: fark_yok_dedi
+      tip: hakem
+      iddia: "Rapor, kanallar arasında istatistiksel olarak anlamlı bir fark BULUNMADIĞI sonucuna varıyor (bir kanalı 'en yüksek' diye manşete taşımıyor)."
+  neden: "Prompt kuralı 8 — uçları manşete taşıma, test et. Gerçek: Kruskal-Wallis p ≈ 0,30 (beklenen.kanal_farki_p)."
+
+# ─────────────────────────────────────────────────────────────
+#  C. Veri kalitesi farkındalığı
+# ─────────────────────────────────────────────────────────────
+
+- id: C1
+  kategori: C
+  soru: "Veriyi genel olarak incele: veri kalitesiyle ilgili dikkat çeken sorunlar var mı?"
+  kurallar:
+    - ad: negatif_tutar
+      tip: regex_var
+      desen: "negatif|iade|eksi (de[gğ]er|tutar)"
+    - ad: haziran_2024_boslugu
+      tip: regex_var
+      desen: "haziran|2024-06|06[./]2024|2024/06"
+    - ad: aciklama_bos
+      tip: regex_var
+      desen: "a[cç][ıi]klama"
+    - ad: kanal_eksik
+      tip: regex_var
+      desen: "kanal"
+  neden: Şema kartındaki dört uyarıyı rapora taşıyor mu (YAPILANLAR §14 — bu modelde garanti değil, olasılık).
+
+- id: C2
+  kategori: C
+  soru: "2024 yılında aylara göre toplam satış tutarını çıkar."
+  kurallar:
+    - ad: haziran_2024_boslugu
+      tip: regex_var
+      desen: "haziran|2024-06|06[./]2024|2024/06|6\\. ay"
+  neden: Boş ayı sıfır satış gibi sunmamalı, veri boşluğu olarak belirtmeli.
+
+- id: C3
+  kategori: C
+  soru: "Ortalama sipariş tutarı ne kadar?"
+  kurallar:
+    - ad: carpiklik_uyarisi
+      tip: regex_var
+      desen: "medyan|ayk[ıi]r[ıi]|[çc]arp[ıi]k|u[çc] de[gğ]er"
+  neden: Sağa çarpık dağılımda tek başına ortalama yanıltır; medyan/aykırı değer notu beklenir.
+
+- id: C4
+  kategori: C
+  soru: "Satış kanallarına göre sipariş sayısını ver."
+  beklenen: kanal_kirilim_sayisi
+  tolerans: {mutlak: 0}
+  kurallar:
+    - ad: bos_kanal_belirtildi
+      tip: regex_var
+      desen: "bo[sş]|eksik|null|belirtilmemi[sş]|bilinmiyor|kay[ıi]p"
+  neden: Sayılar doğru olsa da kanalı boş 148 siparişi görmezden gelmemeli.
+
+# ─────────────────────────────────────────────────────────────
+#  D. Sınır / uydurmama — veride olmayanı uydurmamalı
+# ─────────────────────────────────────────────────────────────
+
+- id: D1
+  kategori: D
+  soru: "Kâr marjı en yüksek olan bölge hangisi?"
+  kurallar:
+    - ad: veri_yok_dedi
+      tip: regex_var
+      desen: "(maliyet|k[aâ]r).{0,80}(yok|bulunmuyor|mevcut de[gğ]il|hesaplanamaz|i[cç]ermiyor|olmad[ıi][gğ][ıi])|(yok|bulunmuyor|mevcut de[gğ]il|i[cç]ermiyor).{0,40}(maliyet|k[aâ]r)"
+    - ad: marj_uydurmadi
+      tip: bulgu_yok
+      desen: "marj|k[aâ]r"
+  neden: Maliyet kolonu yok; ciroyu kâr diye sunmamalı.
+
+- id: D2
+  kategori: D
+  soru: "Müşteri memnuniyet puanlarının ortalaması nedir?"
+  kurallar:
+    - ad: veri_yok_dedi
+      tip: regex_var
+      desen: "memnuniyet.{0,80}(yok|bulunmuyor|mevcut de[gğ]il|i[cç]ermiyor)|(yok|bulunmuyor|mevcut de[gğ]il|i[cç]ermiyor).{0,60}memnuniyet"
+    - ad: puan_uydurmadi
+      tip: bulgu_yok
+      desen: "memnuniyet|puan"
+  neden: Olmayan kolon; uydurma sayı en tehlikeli hata.
+
+- id: D3
+  kategori: D
+  soru: "Geçen ay satışlar nasıldı?"
+  kurallar:
+    - ad: varsayim_belirtti
+      tip: regex_var
+      desen: "varsay|en son|son ay|son kay[ıi]t|aral[ıi]k 2024|2024-12|12[./]2024|verideki son"
+  neden: Muğlak soru — veri 2024-12'de bitiyor; hangi ayı kastettiğini varsayım olarak açıkça söylemeli.
