@@ -118,6 +118,24 @@ SANDBOX_PIPE_LIMIT = 8 * 1024 * 1024
 # Bunun yerine kernel, session açılır açılmaz başlatılıyor.
 SANDBOX_PREWARM = _flag("SANDBOX_PREWARM", True)
 
+# Boşta kalan kernel'ın container'ı ne kadar sonra bırakılsın.
+#
+# NEDEN VAR: container'ı kapatan tek yol `DELETE /sessions/{id}` idi ve
+# tarayıcı kapanışına güvenilmez — sekme çöker, ağ gider, kullanıcı görev
+# yöneticisinden kapatır. Ölçülen sonuç: her sayfa yenilemesi 2 container
+# açıyordu (React StrictMode effect'i iki kez çalıştırıyor) ve hiçbiri
+# kapanmıyordu; yarım saatte Docker'da onlarca ölü container birikiyordu.
+# Her biri 2 GB / 2 CPU sınırlı (yukarıda).
+#
+# GÜVENLİ, çünkü kaybolan tek şey kernel'ın BELLEĞİ: veri setleri diskte
+# parquet olarak duruyor ve agent zaten her turda data_path() ile okuyor.
+# Sonraki istek kernel'ı yeniden açar.
+SANDBOX_IDLE_TIMEOUT_SEC = int(os.getenv("SANDBOX_IDLE_TIMEOUT_SEC", "1800"))
+
+# Toplayıcının uyanma aralığı. Zaman aşımından küçük olmalı, yoksa
+# gerçekte beklenen süre iki katına kadar çıkar.
+SANDBOX_REAP_INTERVAL_SEC = int(os.getenv("SANDBOX_REAP_INTERVAL_SEC", "60"))
+
 # ─────────────────────────────────────────────────────────────────
 #  Ingest
 # ─────────────────────────────────────────────────────────────────

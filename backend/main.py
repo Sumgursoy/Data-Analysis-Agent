@@ -86,6 +86,9 @@ async def lifespan(app: FastAPI):
              config.LOG_FILE, config.LOG_LEVEL)
     # Docker katmanlarını ısıt — ilk gerçek container hızlı açılsın.
     await manager.prewarm()
+    # Boşta kalan container'ları topla. Tarayıcı kapanışına güvenilmez
+    # (sekme çöker, ağ gider), bu yüzden güvenlik ağı sunucuda.
+    manager.toplayiciyi_baslat()
 
     yield
 

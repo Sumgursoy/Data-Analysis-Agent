@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  addDatabase, addSample, addUrl, createSession, getCatalog, getSchema,
-  streamChat, uploadFile, type AgentEvent, type DatasetView,
+  addDatabase, addSample, addUrl, closeSession, createSession, getCatalog,
+  getSchema, streamChat, uploadFile, type AgentEvent, type DatasetView,
 } from "./api";
 import { DatasetPanel } from "./components/DatasetPanel";
 import { NotebookPanel } from "./components/NotebookPanel";
@@ -48,15 +48,56 @@ export default function App() {
 
   const akisSonu = useRef<HTMLDivElement>(null);
 
+  // Session açılışı. StrictMode bu effect'i geliştirmede BİLEREK iki kez
+  // çalıştırır; temizlik olmadığı için her sayfa yüklemesi 2 session ve
+  // 2 container açıyordu, ikincisi de hiç kullanılmıyordu. Temizlikte
+  // açılan session'ı kapatınca ikizi anında geri veriliyor.
   useEffect(() => {
-    createSession().then(setSid).catch((e) =>
-      setItems([{ kind: "error", text: `Backend'e bağlanılamadı: ${e.message}` }]),
-    );
+    let iptal = false;
+    let acilan: string | null = null;
+
+    createSession()
+      .then((s) => {
+        if (iptal) {
+          // Bu session'ı kimse kullanmayacak (StrictMode ikinci mount'u
+          // ya da gerçek unmount) — container'ı hemen bırak.
+          void closeSession(s);
+          return;
+        }
+        acilan = s;
+        setSid(s);
+      })
+      .catch((e) => {
+        if (!iptal) {
+          setItems([
+            { kind: "error", text: `Backend'e bağlanılamadı: ${e.message}` },
+          ]);
+        }
+      });
+
+    return () => {
+      iptal = true;
+      if (acilan) void closeSession(acilan);
+    };
+  }, []);
+
+  useEffect(() => {
     fetch("/api/health")
       .then((r) => r.json())
       .then((d) => setSaglik({ model: d.llm.model, sandbox: d.sandbox.backend }))
       .catch(() => undefined);
   }, []);
+
+  // Sekme kapanınca container'ı hemen bırak. React unmount temizliği sayfa
+  // kapanışında ÇALIŞMAZ, o yüzden ayrı dinleyici gerekiyor. Garanti değil
+  // (sekme çökebilir) — kesin çözüm backend'deki boşta kalma toplayıcısı;
+  // bu sadece 30 dakikayı saniyeye indiriyor.
+  useEffect(() => {
+    if (!sid) return;
+    const kapat = () => void closeSession(sid);
+    window.addEventListener("pagehide", kapat);
+    return () => window.removeEventListener("pagehide", kapat);
+  }, [sid]);
 
   useEffect(() => {
     akisSonu.current?.scrollIntoView({ behavior: "smooth" });

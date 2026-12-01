@@ -38,6 +38,20 @@ export async function createSession(): Promise<string> {
   return d.session_id;
 }
 
+/** Session'ı kapatır ve container'ını serbest bırakır.
+ *
+ * `keepalive` şart: sekme kapanırken atılan normal fetch iptal edilir.
+ * Yine de garanti değil (sekme çökebilir, ağ gidebilir) — asıl güvenlik
+ * ağı backend'deki boşta kalma toplayıcısı. Bu sadece hızlandırıcı.
+ */
+export async function closeSession(sid: string): Promise<void> {
+  try {
+    await fetch(`/api/sessions/${sid}`, { method: "DELETE", keepalive: true });
+  } catch {
+    // Kapanış en iyi çabadır; başarısızlığı kullanıcıya yansıtma.
+  }
+}
+
 export async function getCatalog(sid: string): Promise<DatasetView[]> {
   const r = await fetch(`/api/sessions/${sid}/catalog`);
   const d = await json<{ datasets: DatasetView[] }>(r);

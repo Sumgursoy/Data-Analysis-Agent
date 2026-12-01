@@ -72,7 +72,9 @@ def _loop_alt_surec_acabilir_mi() -> str | None:
 class SandboxManager:
     def __init__(self) -> None:
         self._kernels: dict[str, PipeKernel] = {}
+        self._son_kullanim: dict[str, float] = {}
         self._lock = asyncio.Lock()
+        self._toplayici: asyncio.Task | None = None
 
     def _kernel_class(self) -> type[PipeKernel]:
         cls = _BACKENDS.get(config.SANDBOX_BACKEND)
@@ -86,6 +88,9 @@ class SandboxManager:
     async def get(self, session_id: str) -> PipeKernel:
         """Session'ın kernel'ı. Yoksa açar, ölmüşse yeniden başlatır."""
         async with self._lock:
+            # Dokunulma anını BURADA işaretle: toplayıcının "boşta" ölçüsü
+            # budur. get() her run_python/run_sql yolunda geçiliyor.
+            self._son_kullanim[session_id] = asyncio.get_running_loop().time()
             kernel = self._kernels.get(session_id)
             if kernel is None:
                 sdir = config.session_dir(session_id)
@@ -100,6 +105,12 @@ class SandboxManager:
             except Exception as e:
                 await self.drop(session_id)  # bozuk kernel'ı havuzda tutma
                 raise SandboxUnavailable(self._tanı(e)) from e
+
+        # İKİNCİ kez işaretle: yukarıdaki damga kernel'ı AÇILIŞ SIRASINDA
+        # korumak için; bu ise gerçek kullanım anı. start() saniyeler
+        # sürebiliyor ve "boşta" ölçüsü kullanımdan sayılmalı.
+        async with self._lock:
+            self._son_kullanim[session_id] = asyncio.get_running_loop().time()
         return kernel
 
     def _tanı(self, e: Exception) -> str:
@@ -142,8 +153,56 @@ class SandboxManager:
     async def drop(self, session_id: str) -> None:
         async with self._lock:
             kernel = self._kernels.pop(session_id, None)
+            self._son_kullanim.pop(session_id, None)
         if kernel is not None:
             await kernel.stop()
+
+    async def _bir_tur_topla(self) -> int:
+        """Zaman aşımını geçmiş kernel'ları bırakır. Döner: kapatılan sayısı."""
+        simdi = asyncio.get_running_loop().time()
+        sinir = config.SANDBOX_IDLE_TIMEOUT_SEC
+
+        async with self._lock:
+            bayatlar = [
+                sid for sid, t in self._son_kullanim.items()
+                if sid in self._kernels and simdi - t > sinir
+            ]
+
+        for sid in bayatlar:
+            log.info(
+                "kernel %.0f dk boşta kaldı — container bırakılıyor (session=%s)",
+                (simdi - self._son_kullanim.get(sid, simdi)) / 60, sid,
+            )
+            try:
+                await self.drop(sid)
+            except Exception:
+                # Tek bir başarısız kapatma toplayıcıyı öldürmesin; sonraki
+                # turda tekrar denenir.
+                log.exception("boşta kernel kapatılamadı (session=%s)", sid)
+        return len(bayatlar)
+
+    async def _toplama_dongusu(self) -> None:
+        while True:
+            await asyncio.sleep(config.SANDBOX_REAP_INTERVAL_SEC)
+            try:
+                await self._bir_tur_topla()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                # Toplayıcı bir TEMİZLİK işi — asla uygulamayı düşürmemeli
+                # ve asla kendi kendini durdurmamalı (bkz. prewarm, hata #21).
+                log.exception("boşta kernel toplayıcısı bir turu atladı")
+
+    def toplayiciyi_baslat(self) -> None:
+        """Açılışta çağrılır. İki kez çağrılırsa ikinci sefer yok sayılır."""
+        if self._toplayici is None or self._toplayici.done():
+            self._toplayici = asyncio.create_task(self._toplama_dongusu())
+            log.info(
+                "boşta kernel toplayıcısı açık — %d dk sonra bırakılıyor, "
+                "%d sn'de bir bakılıyor",
+                config.SANDBOX_IDLE_TIMEOUT_SEC // 60,
+                config.SANDBOX_REAP_INTERVAL_SEC,
+            )
 
     async def prewarm(self) -> None:
         """Açılışta Docker'ı ısıt: imaj var mı, katmanlar cache'de mi.
@@ -184,9 +243,18 @@ class SandboxManager:
             )
 
     async def shutdown(self) -> None:
+        if self._toplayici is not None:
+            self._toplayici.cancel()
+            try:
+                await self._toplayici
+            except (asyncio.CancelledError, Exception):
+                pass
+            self._toplayici = None
+
         async with self._lock:
             kernels = list(self._kernels.values())
             self._kernels.clear()
+            self._son_kullanim.clear()
         for kernel in kernels:
             try:
                 await kernel.stop()

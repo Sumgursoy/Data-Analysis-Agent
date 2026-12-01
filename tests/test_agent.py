@@ -259,12 +259,57 @@ async def senaryo_5():
             f"ok={r3.ok} stdout={r3.stdout[:80]!r}")
 
 
+async def senaryo_6():
+    """Boşta kalan kernel'ın container'ı bırakılmalı.
+
+    GERÇEK HATA: container'ı kapatan tek yol `DELETE /sessions/{id}` idi,
+    frontend onu hiç çağırmıyordu ve sunucuda hiçbir güvenlik ağı yoktu.
+    Ölçüldü: her sayfa yenilemesi 2 container açıyordu (React StrictMode
+    effect'i bilerek iki kez çalıştırıyor) ve hiçbiri kapanmıyordu —
+    yarım saatte Docker'da onlarca ölü container, her biri 2 GB / 2 CPU.
+
+    Ayrıca: zaman damgası önce SADECE get()'in başında işaretleniyordu;
+    start() saniyeler sürebildiği için kernel daha doğarken bayat
+    sayılabiliyordu. Bu test onu da kilitliyor ("TAZE toplanmıyor").
+    """
+    print("\n=== SENARYO 6: boşta kalan kernel toplanıyor ===")
+    from backend.sandbox.manager import manager
+
+    sid = "agent_s6"
+    config.session_dir(sid)
+    kernel = await manager.get(sid)
+    kontrol("kernel açıldı", kernel.alive)
+
+    n = await manager._bir_tur_topla()
+    kontrol("TAZE kernel toplanmıyor", n == 0 and sid in manager._kernels, f"n={n}")
+
+    # Bayatlat: son kullanımı zaman aşımının ötesine it.
+    manager._son_kullanim[sid] -= config.SANDBOX_IDLE_TIMEOUT_SEC + 5
+    n = await manager._bir_tur_topla()
+    kontrol("BAYAT kernel toplanıyor", n == 1, f"n={n}")
+    kontrol("havuzdan düştü", sid not in manager._kernels)
+    kontrol("zaman damgası da silindi", sid not in manager._son_kullanim)
+
+    # Toplanmak veri kaybı DEĞİL: sonraki istek kernel'ı yeniden açar.
+    k2 = await manager.get(sid)
+    r = await k2.execute("print(6 * 7)")
+    kontrol("toplandıktan sonra yeniden açılıyor", k2.alive and "42" in r.stdout,
+            f"ok={r.ok} stdout={r.stdout[:60]!r}")
+
+    manager.toplayiciyi_baslat()
+    gorev = manager._toplayici
+    manager.toplayiciyi_baslat()
+    kontrol("toplayıcı görevi çalışıyor", gorev is not None and not gorev.done())
+    kontrol("ikinci başlatma yeni görev açmıyor", manager._toplayici is gorev)
+
+
 async def main():
     await senaryo_1()
     await senaryo_2()
     await senaryo_3()
     await senaryo_4()
     await senaryo_5()
+    await senaryo_6()
     from backend.sandbox.manager import manager
     await manager.shutdown()
     print(f"\n{'=' * 62}\nGECTI: {gecti}   BASARISIZ: {basarisiz}")

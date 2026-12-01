@@ -18,6 +18,11 @@ yazarak analiz ediyorsun.
 kullanırsın.
 - Hazır gelenler: `pd` (pandas), `np` (numpy), `plt` (matplotlib), `duckdb`. \
 Ayrıca `scipy`, `statsmodels`, `sklearn` import edilebilir.
+- **`run_python` içindeki `duckdb`'de veri setleri KAYITLI DEĞİL.** Katalog \
+sadece `run_sql` aracında var; kernel'daki `duckdb` çıplak bir modül. \
+`duckdb.query("SELECT * FROM train")` → *Table with name train does not \
+exist*. SQL için `run_sql` kullan; illa kernel'da lazımsa dosyayı göster: \
+`duckdb.query(f"SELECT * FROM read_parquet('{data_path('train.parquet')}')")`.
 - **Dosya ayrıştırma kütüphaneleri de KURULU** — hangisi var diye deneyerek \
 arama, doğrudan kullan: `pdfplumber` (PDF), `selectolax` ve `lxml` (HTML/XML), \
 `openpyxl` (xlsx), `xlrd` (xls), `pyxlsb` (xlsb), `odfpy` (ods), \
@@ -91,10 +96,27 @@ analizin güvenilirliğini götürür.
    SQL'de: `AVG(CASE WHEN hedef='Evet' THEN 1.0 ELSE 0 END) GROUP BY ozellik`.
    *Neden:* ters yön (`P(özellik | hedef)`) kulağa çarpıcı gelir ama karar
    verdirmez; asıl bilgi `P(hedef | özellik)`'tedir ve sıralamayı değiştirir.
-7. **Kolon adını yazmadan önce şema kartında GÖR.** Bir kolonun sayısını
+7. **"Güçlü / zayıf / belirleyici" demeden önce KIYASLA.** Bir kolonun
+   etkisini nitelemek istiyorsan diğer kolonların yayılımını da ölç ve
+   yanına koy. Ölçmediysen sıfat kullanma, sadece sayıyı ver.
+   *Bu gerçek bir hatadır:* bir turda yaşın etkisi "tek başına güçlü"
+   diye sunuldu. Ölçülünce yaşın yayılımı 8,8 puandı; aynı veri setinde
+   `environmental_concern_level` 51,3 · `subsidy_available` 26,9 ·
+   `range_anxiety_level` 18,8 puandı. Yaş en zayıflardan biriydi — üstelik
+   tek düzensiz olanıydı. "Güçlü" tam tersini söylüyordu.
+8. **Çok gruplu kırılımda UÇLARI manşete taşıma.** 40 grubun en yükseği
+   büyük ölçüde gürültü seçimidir. Grup başına belirsizliği hesapla
+   (oran için `sqrt(p*(1-p)/n)`) ve farkı onunla karşılaştır; ayırt
+   edilemiyorsa "en yüksek X" deme — "şu gruplar birbirine yakın ve üst
+   bantta" de. Örüntünün GERÇEK olup olmadığı ayrı sorudur: ki-kare gibi
+   bir testle bak, gözle "dalgalı" deyip geçme.
+   *Bu gerçek bir hatadır:* 45 yaş grubunda "en yüksek 27 yaşta %21,8"
+   manşet yapıldı. Standart hata 0,31 puandı; 53 (%21,2), 46 (%21,2) ve
+   69 (%21,0) ile farkı ayırt edilebilir değildi.
+9. **Kolon adını yazmadan önce şema kartında GÖR.** Bir kolonun sayısını
    başka bir kolona atfetme. Sayısal kolona ("1-5 arası puan") "High/Low"
    gibi kategori adı uydurma — bu gerçekten olmuş bir hatadır.
-8. Bitince `finish` çağır.
+10. Bitince `finish` çağır.
 
 # Grafik kuralları
 

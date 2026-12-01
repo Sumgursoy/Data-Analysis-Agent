@@ -8,7 +8,12 @@
 font.family:          DejaVu Sans
 font.size:            10
 axes.titlesize:       12.5
-axes.titleweight:     600
+# 'bold' yazılmalı, sayısal 600 DEĞİL: DejaVu Sans'ta yalnızca normal ve bold
+# kesim var, matplotlib 600'ü eşleştiremeyip her grafikte stderr'e
+# "findfont: Failed to find font weight 600, now using 700" basıyordu.
+# 700 = bold, yani görünüm aynı — tek fark gürültünün kesilmesi. Bu uyarı
+# run_python çıktısıyla modele de gidiyor ve her grafikte tekrarlanıyordu.
+axes.titleweight:     bold
 axes.labelsize:       10
 axes.labelcolor:      3a4048
 xtick.labelsize:      9

@@ -38,7 +38,7 @@
 | Backend + sandbox imajı | 42 Python dosyası, ~6.100 satır |
 | Testler | 9 dosya, ~1.350 satır |
 | Frontend | `frontend/src` altında 7 dosya, ~1.000 satır |
-| Otomatik kontrol | **176, hepsi geçiyor** (`python tests/run_all.py`) |
+| Otomatik kontrol | **184, hepsi geçiyor** (`python tests/run_all.py`) |
 | Tamamlanan faz | 1, 2, 3, 4, 5, 6, 7 — **hepsi** |
 | Canlı doğrulama | Gerçek modelle uçtan uca çalıştırıldı, 4-5 adım / 8-21 sn |
 
@@ -281,7 +281,7 @@ korumalı.
 **Testler `tests/` altına toplandı**, tek komutla koşuyor:
 
 ```
-python tests/run_all.py     →  176 kontrol
+python tests/run_all.py     →  184 kontrol
 ```
 
 ---
@@ -363,6 +363,8 @@ rapor yanlış çıkıyor ve kimse anlamıyor.
 | 21 | prewarm bir optimizasyonken açılışı çökertiyordu | `except` listesinde `NotImplementedError` yoktu; ısıtma başarısız olunca uygulama hiç kalkmıyordu. **Optimizasyon asla açılışı düşürmemeli.** |
 | 23 | `catalog.json` atomik yazımı OneDrive'da patlıyordu | `os.replace` Windows'ta dosya başka süreçte açıksa `PermissionError` veriyor. Proje OneDrive klasöründe; testte gerçekten oldu ve isteği 500'e düşürdü. Kısa aralıklı 5 deneme eklendi. |
 | 28 | **64 KB üstü çıktı `run_python`'ı çökertiyordu** | Kernel bir çalıştırmanın çıktısını 200.000 karakterde kırpıyor (`kernel_server.py: MAX_STREAM_CHARS`) ama backend satırı asyncio'nun **varsayılan 64 KB** tamponuyla okuyordu — `create_subprocess_exec`'e `limit=` hiç geçilmemişti. Türkçe metinde UTF-8 + JSON escape ile satır **400 KB**'a çıkıyor, yani tavanı **6,1 kat** aşıyor. Sonuç: `ValueError: Separator is found, but chunk is longer than limit`. Üç kat kötüydü: (a) `except` listesinde yoktu, `dispatch()`'in genel yakalayıcısına düşüyordu; (b) modele giden mesaj ham asyncio metniydi, model bundan "çıktımı kısaltmalıyım" sonucunu çıkaramayıp aynı kodu tekrar denedi; (c) timeout ve çökme yollarında `restart()` varken burada yoktu. Düzeltme **bilerek sadece backend tarafında** (`SANDBOX_PIPE_LIMIT = 8 MB` + `ValueError` yakalama + eyleme dönük mesaj): `kernel_server.py`'daki tavanı düşürmek imaj rebuild'i gerektirirdi, build edilmezse eski değer sessizce çalışmaya devam ederdi ve `PROTOCOL_VERSION` koruması bunu **yakalamaz** (protokol değişmiyor) — bkz. hata #12. |
+
+| 33 | **Her sayfa yenilemesi 2 container açıyordu, hiçbiri kapanmıyordu** | İki ayrı kusur üst üste binmişti. (a) `App.tsx` session'ı `useEffect(…, [])` içinde açıyordu; React **StrictMode** geliştirmede effect'i bilerek iki kez çalıştırır ve temizlik olmadığı için ikinci session da container açıp öksüz kalıyordu — logda milisaniye farkıyla iki `session açıldı` satırı. (b) Container'ı kapatan tek yol `DELETE /sessions/{id}`'ydi, frontend onu **hiç** çağırmıyordu; sunucuda ne boşta kalma zaman aşımı ne toplayıcı ne de eşzamanlı session sınırı vardı, yani tek temizlik noktası `shutdown()`'dı. Ölçüldü: iki yenileme sonrası 4 container, ikisi bir saattir ayakta, her biri 2 GB / 2 CPU sınırlı. Düzeltme üç katmanlı: effect temizliği (StrictMode ikizini anında bırakır) · `pagehide` → `keepalive` DELETE (sekme kapanışı) · **`SANDBOX_IDLE_TIMEOUT_SEC` toplayıcısı** — asıl güvenlik ağı, çünkü tarayıcı kapanışına güvenilmez (sekme çöker, ağ gider). Toplamak veri kaybı değil: veri diskte parquet, kaybolan tek şey kernel belleği. Yazarken ikinci bir kusur çıktı — zaman damgası yalnızca `get()`'in **başında** işaretleniyordu, `start()` saniyeler sürebildiği için kernel daha doğarken bayat sayılabiliyordu; artık açılış sonrası tekrar işaretleniyor. |
 
 ### C. Model davranışı — "doğru kod, yanlış cümle"
 
@@ -486,12 +488,12 @@ python tests/run_all.py
 |---|---|---|
 | `test_normalize` | 32 | Türkçe sayı/tarih/kolon adı, `İ.lower()` tuzağı, bölünmüş sayı (#31) |
 | `test_ingest` | uçtan uca | Bozuk Excel, cp1254 CSV, tanınmayan dosya |
-| `test_agent` | 35 | Döngü, hata düzeltme, kernel restart, SSE, trace, büyük çıktı (#28) |
+| `test_agent` | 43 | Döngü, hata düzeltme, kernel restart, SSE, trace, büyük çıktı (#28), boşta kernel toplama (#33) |
 | `test_sql` | 36 | SQL güvenliği, veritabanı ingest, DSN sızıntısı |
 | `test_web` | 29 | SSRF, robots, DOM haritası, tablo çıkarma |
 | `test_export_sources` | 26 | Örnek veri, notebook export, PDF, ZIP güvenliği |
 | `test_pdf_kalite` | 18 | PDF kalite kapısı (#29), başlık tespiti (#30), sayfa birleştirme (#32), metin kanalı |
-| **Toplam** | **176** | son çalıştırmada hepsi geçti |
+| **Toplam** | **184** | son çalıştırmada hepsi geçti |
 
 Bu testler `SANDBOX_BACKEND=local` ile koşuyor, yani **Docker gerekmiyor** —
 hızlı geri bildirim için bilinçli tercih.
