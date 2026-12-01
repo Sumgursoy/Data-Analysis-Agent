@@ -29,6 +29,26 @@ class AgentSession:
         self.history: list[dict[str, Any]] = []
         self.finished: bool = False
         self.final_summary: str = ""
+        # finish'in yapılandırılmış bulguları (bkz. agent/bulgular.py).
+        self.final_bulgular: list[dict[str, Any]] = []
+        self.bulgu_red_sayisi: int = 0
+        self.bulgular_gecersiz: bool = False
+        # Tool çıktılarına verilen kısa etiket sayacı: [kaynak: a1], a2, …
+        # Model bulgunun hangi çıktıdan geldiğini bununla belirtir. API'nin
+        # tool call id'leri modelin bağlamında güvenilir görünmüyor.
+        self.kaynak_sayaci: int = 0
+
+    def yeni_tur(self) -> None:
+        """Her kullanıcı mesajında tur-başı durumunu sıfırla."""
+        self.finished = False
+        self.final_summary = ""
+        self.final_bulgular = []
+        self.bulgu_red_sayisi = 0
+        self.bulgular_gecersiz = False
+
+    def yeni_kaynak(self) -> str:
+        self.kaynak_sayaci += 1
+        return f"a{self.kaynak_sayaci}"
 
     async def kernel(self) -> PipeKernel:
         return await manager.get(self.id)

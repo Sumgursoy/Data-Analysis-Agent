@@ -100,7 +100,15 @@ async def senaryo_1():
         ("Özeti kataloğa ekliyorum.",
          [("add_dataset", {"filename": "bolge_ozet.parquet", "name": "bolge_ozet",
                            "note": "bölge bazında toplam ciro"})]),
-        ("", [("finish", {"summary": "Marmara ve Ege ciroyu domine ediyor."})]),
+        ("", [("finish", {
+            "summary": "Marmara ve Ege ciroyu domine ediyor.",
+            "bulgular": [
+                {"metrik": "ciro", "kirilim": {"bolge": "Marmara"}, "deger": 15100.0,
+                 "birim": "TL", "kaynak": "a3"},
+                {"metrik": "ciro", "kirilim": {"bolge": "Ege"}, "deger": 9984.81,
+                 "birim": "TL", "kaynak": "a3"},
+            ],
+        })]),
     ])
 
     olaylar = [ev async for ev in loop.run(oturum, "Bölgelere göre ciroyu grafikle", model)]
@@ -135,6 +143,28 @@ async def senaryo_1():
     kontrol("trace'te artifact kaydı var", any(i["type"] == "artifact" for i in izler))
     kontrol("trace'te finish var", any(i["type"] == "finish" for i in izler))
 
+    # Yapılandırılmış bulgular (agent/bulgular.py)
+    bulgu_ev = [e for e in olaylar if e.type == "findings"]
+    kontrol("findings event'i yayınlandı", len(bulgu_ev) == 1, f"{len(bulgu_ev)} adet")
+    if bulgu_ev:
+        b0 = bulgu_ev[0].data["items"][0]
+        kontrol("bulgu kırılımıyla geldi",
+                b0["kirilim"] == {"bolge": "Marmara"} and b0["deger"] == 15100.0, str(b0))
+    finish_izi = next((i for i in izler if i["type"] == "finish"), {})
+    kontrol("trace'e bulgular yazıldı", len(finish_izi.get("bulgular", [])) == 2)
+    kontrol("findings, mesajdan ÖNCE geliyor",
+            tipler.index("findings") < tipler.index("message"), str(tipler))
+
+    # Kaynak etiketi: model her tool çıktısını [kaynak: aN] ile görüyor.
+    son_gorulen = model.gorulen_mesajlar[-1]
+    tool_icerikleri = [m["content"] for m in son_gorulen if m.get("role") == "tool"]
+    kontrol("tool çıktıları kaynak etiketli",
+            tool_icerikleri and tool_icerikleri[0].startswith("[kaynak: a1]")
+            and tool_icerikleri[2].startswith("[kaynak: a3]"),
+            str([t[:14] for t in tool_icerikleri]))
+    kontrol("tool_result event'i kaynak taşıyor", any(
+        e.type == "tool_result" and e.data.get("kaynak") == "a3" for e in olaylar))
+
     # Grafik gerçekten diskte mi?
     png = config.session_dir(sid) / "artifacts" / "bolge_ciro.png"
     kontrol("grafik dosyası diskte", png.exists() and png.stat().st_size > 5000,
@@ -152,7 +182,7 @@ async def senaryo_2():
         ("Değişken tanımlayayım.", [("run_python", {"code": "kalici = 42"})]),
         bozuk, bozuk, bozuk,
         ("Kernel sıfırlandı mı bakayım.", [("run_python", {"code": "kalici"})]),
-        ("", [("finish", {"summary": "Test bitti."})]),
+        ("", [("finish", {"summary": "Test bitti.", "bulgular": []})]),
     ])
 
     olaylar = [ev async for ev in loop.run(oturum, "hata testi", model)]
@@ -199,7 +229,8 @@ async def senaryo_4():
 
     model = SahteModel([
         ("Şemaya bakayım.", [("get_schema", {"name": "satis"})]),
-        ("", [("finish", {"summary": "Toplam ciro 30.484,81 TL."})]),
+        ("", [("finish", {"summary": "Toplam ciro 30.484,81 TL.", "bulgular": [
+            {"metrik": "ciro", "kirilim": {}, "deger": 30484.81, "birim": "TL"}]})]),
     ])
     chat_modulu.build_backend = lambda: model  # gerçek modeli devre dışı bırak
 
@@ -303,6 +334,79 @@ async def senaryo_6():
     kontrol("ikinci başlatma yeni görev açmıyor", manager._toplayici is gorev)
 
 
+async def senaryo_7():
+    """Yapılandırılmış bulgular: hatalı bulgu reddedilir, model düzeltir.
+
+    NEDEN: eval sayısal doğruluğu (kırılım, değer) çifti üstünden ölçüyor.
+    Düzyazıdan sayı toplamak yer değiştirmiş cevabı doğru sayardı (hata #25).
+    Doğrulama handler'da: tüm sağlayıcılara aynı kural (strict JSON şeması
+    OpenRouter'da yok — açsaydık şema uyumu metriği OpenAI lehine kayardı).
+    """
+    print("\n=== SENARYO 7: bulgular doğrulanıyor, hatalı olan reddediliyor ===")
+    from backend.agent.bulgular import MAX_RED, dogrula
+
+    # ── doğrulayıcının kendisi ────────────────────────────────
+    _, h = dogrula(None)
+    kontrol("bulgular eksik → hata", h is not None and "eksik" in h)
+    _, h = dogrula([{"metrik": "ciro", "deger": "4,2 mn", "kirilim": {}}])
+    kontrol("metin değer → hata", h is not None and "deger" in h, str(h)[:80])
+    _, h = dogrula([{"metrik": "ciro", "deger": True, "kirilim": {}}])
+    kontrol("bool değer → hata (StrictInt)", h is not None)
+    _, h = dogrula([{"metrik": "ciro", "deger": float("nan"), "kirilim": {}}])
+    kontrol("NaN → hata", h is not None)
+    temiz, h = dogrula([{"metrik": "pay", "deger": 42, "kirilim": {"yas": 27}}])
+    kontrol("int değer + sayısal kırılım kabul, kırılım metne çevrildi",
+            h is None and temiz[0]["kirilim"] == {"yas": "27"}, str(temiz))
+    temiz, h = dogrula([])
+    kontrol("boş liste geçerli (sayısal bulgu yok)", h is None and temiz == [])
+
+    # ── döngüde: önce hatalı, sonra düzeltilmiş finish ─────────
+    sid = "agent_s7"
+    veri_hazirla(sid)
+    oturum = AgentSession(sid)
+    model = SahteModel([
+        ("", [("get_schema", {"name": "satis"})]),
+        ("", [("finish", {"summary": "Toplam 30.484,81 TL.",
+                          "bulgular": [{"metrik": "ciro", "deger": "30.484,81",
+                                        "kirilim": {}}]})]),
+        ("", [("finish", {"summary": "Toplam 30.484,81 TL.",
+                          "bulgular": [{"metrik": "ciro", "deger": 30484.81,
+                                        "kirilim": {}, "kaynak": "a1"}]})]),
+    ])
+    olaylar = [ev async for ev in loop.run(oturum, "toplam ciro?", model)]
+    hatalar = [e for e in olaylar if e.type == "tool_error"]
+    kontrol("hatalı bulgu BulguSemasi hatası üretti",
+            any(e.data["error_type"] == "BulguSemasi" for e in hatalar))
+    kontrol("model düzeltti, finish kabul edildi",
+            oturum.finished and oturum.final_bulgular
+            and oturum.final_bulgular[0]["deger"] == 30484.81)
+    izler = oturum.read_trace()
+    kontrol("red trace'e yazıldı (eval şema ihlalini sayabilsin)",
+            sum(1 for i in izler if i["type"] == "finish_reddedildi") == 1)
+
+    # ── tavan: hep hatalı → bulgusuz kabul, takılmıyor ─────────
+    sid = "agent_s7b"
+    veri_hazirla(sid)
+    oturum = AgentSession(sid)
+    kotu = ("", [("finish", {"summary": "Rapor.", "bulgular": "yok"})])
+    model = SahteModel([kotu] * (MAX_RED + 1))
+    olaylar = [ev async for ev in loop.run(oturum, "özet", model)]
+    tipler = [e.type for e in olaylar]
+    kontrol(f"{MAX_RED} redden sonra bulgusuz kabul edildi",
+            oturum.finished and oturum.bulgular_gecersiz and oturum.final_bulgular == [])
+    bulgu_ev = [e for e in olaylar if e.type == "findings"]
+    kontrol("arayüze 'geçersiz' işaretiyle gitti",
+            bulgu_ev and bulgu_ev[0].data["invalid"] is True, str(tipler))
+    kontrol("rapor yine de gösterildi",
+            any(e.type == "message" and e.data["text"] == "Rapor." for e in olaylar))
+
+    # ── yeni tur durumu sıfırlıyor ─────────────────────────────
+    model = SahteModel([("", [("finish", {"summary": "İkinci.", "bulgular": []})])])
+    _ = [ev async for ev in loop.run(oturum, "tekrar", model)]
+    kontrol("yeni turda red sayacı ve geçersiz bayrağı sıfırlandı",
+            oturum.bulgu_red_sayisi == 0 and not oturum.bulgular_gecersiz)
+
+
 async def main():
     await senaryo_1()
     await senaryo_2()
@@ -310,6 +414,7 @@ async def main():
     await senaryo_4()
     await senaryo_5()
     await senaryo_6()
+    await senaryo_7()
     from backend.sandbox.manager import manager
     await manager.shutdown()
     print(f"\n{'=' * 62}\nGECTI: {gecti}   BASARISIZ: {basarisiz}")

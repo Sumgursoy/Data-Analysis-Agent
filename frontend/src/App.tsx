@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   addDatabase, addSample, addUrl, closeSession, createSession, getCatalog,
-  getSchema, streamChat, uploadFile, type AgentEvent, type DatasetView,
+  getSchema, streamChat, uploadFile, type AgentEvent, type Bulgu, type DatasetView,
 } from "./api";
 import { DatasetPanel } from "./components/DatasetPanel";
 import { NotebookPanel } from "./components/NotebookPanel";
@@ -27,7 +27,17 @@ type ArtifactItem = {
   filename: string;
   caption: string;
 };
-type Item = MetinItem | ToolItem | ArtifactItem;
+type BulguItem = {
+  kind: "findings";
+  items: Bulgu[];
+  invalid: boolean;
+};
+type Item = MetinItem | ToolItem | ArtifactItem | BulguItem;
+
+/** Türkçe sayı biçimi: 4235120.5 → "4.235.120,5". */
+function trSayi(x: number): string {
+  return x.toLocaleString("tr-TR", { maximumFractionDigits: 2 });
+}
 
 const ORNEKLER = [
   "Veriyi özetle, dikkat çeken ne var?",
@@ -227,6 +237,14 @@ export default function App() {
         });
         break;
 
+      case "findings":
+        ekle({
+          kind: "findings",
+          items: (e.items as Bulgu[]) ?? [],
+          invalid: Boolean(e.invalid),
+        });
+        break;
+
       case "dataset_ready":
       case "done":
         break;
@@ -311,6 +329,41 @@ export default function App() {
                     <img src={it.url} alt={it.caption || it.filename} />
                     <figcaption className="ad">{it.caption || it.filename}</figcaption>
                   </figure>
+                );
+              case "findings":
+                return (
+                  <div key={i} className="bulgular">
+                    {it.invalid && (
+                      <div className="durum">
+                        Model bulguları yapılandırılmış biçimde veremedi; rapor aşağıda.
+                      </div>
+                    )}
+                    {it.items.length > 0 && (
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Metrik</th><th>Kırılım</th><th>Değer</th><th>Kaynak</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {it.items.map((b, j) => (
+                            <tr key={j}>
+                              <td>{b.metrik}</td>
+                              <td>
+                                {Object.entries(b.kirilim ?? {})
+                                  .map(([k, v]) => `${k}=${v}`)
+                                  .join(", ") || "—"}
+                              </td>
+                              <td className="sayi">
+                                {trSayi(b.deger)} {b.birim}
+                              </td>
+                              <td>{b.kaynak || "—"}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
                 );
             }
           })}

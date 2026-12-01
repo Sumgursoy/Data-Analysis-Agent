@@ -27,7 +27,7 @@ async def run(
     session: AgentSession, user_message: str, backend: LLMBackend
 ) -> AsyncIterator[Event]:
     """Bir kullanıcı mesajını uçtan uca işler ve akış üretir."""
-    session.finished = False
+    session.yeni_tur()
     session.trace("user", text=user_message)
 
     mesajlar: list[dict] = [
@@ -126,13 +126,18 @@ async def run(
                             session.id, adim, cagri.name,
                             tool_sonuc.error_type, tool_sonuc.text)
 
-            for ev in _sonuc_eventleri(session, cagri, tool_sonuc):
+            # Her çıktıya kısa bir etiket: model finish'teki bulgunun hangi
+            # çıktıdan geldiğini `kaynak: "a3"` diye belirtebilsin. Eval bunu
+            # kaynağa bağlılık kontrolünde kullanıyor (bkz. agent/bulgular.py).
+            kaynak = session.yeni_kaynak()
+
+            for ev in _sonuc_eventleri(session, cagri, tool_sonuc, kaynak):
                 yield ev
 
             mesajlar.append({
                 "role": "tool",
                 "tool_call_id": cagri.id,
-                "content": tool_sonuc.text or "(çıktı yok)",
+                "content": f"[kaynak: {kaynak}]\n{tool_sonuc.text or '(çıktı yok)'}",
             })
 
             if not tool_sonuc.ok:
@@ -159,6 +164,8 @@ async def run(
 
         if session.finished:
             ozet = session.final_summary
+            if session.final_bulgular or session.bulgular_gecersiz:
+                yield Event.findings(session.final_bulgular, session.bulgular_gecersiz)
             if ozet.strip():
                 yield Event.message(ozet)
             session.history += [
@@ -186,15 +193,17 @@ async def run(
 
 
 def _sonuc_eventleri(
-    session: AgentSession, cagri: ToolCall, sonuc: tools.ToolResult
+    session: AgentSession, cagri: ToolCall, sonuc: tools.ToolResult, kaynak: str = ""
 ):
     """Bir tool sonucundan çıkan event'ler."""
     if sonuc.ok:
-        yield Event.tool_result(cagri.id, cagri.name, sonuc.text, sonuc.duration_ms)
+        yield Event.tool_result(
+            cagri.id, cagri.name, sonuc.text, sonuc.duration_ms, kaynak=kaynak
+        )
     else:
         # Hatayı GİZLEME. Agent'ın toparlandığını görmek güven artırır.
         yield Event.tool_error(
-            cagri.id, cagri.name, sonuc.error_type or "Error", sonuc.text
+            cagri.id, cagri.name, sonuc.error_type or "Error", sonuc.text, kaynak=kaynak
         )
 
     for dosya in sonuc.artifacts:

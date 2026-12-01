@@ -63,18 +63,35 @@ class Event:
         )
 
     @staticmethod
-    def tool_result(call_id: str, name: str, text: str, duration_ms: int = 0) -> Event:
+    def tool_result(
+        call_id: str, name: str, text: str, duration_ms: int = 0, *, kaynak: str = ""
+    ) -> Event:
+        # `kaynak`: modelin gördüğü kısa etiket ("a3"). Eval, finish'teki
+        # bulgunun gerçekten bu çıktıdan gelip gelmediğini bununla kontrol eder.
         return Event(
             "tool_result",
-            {"id": call_id, "name": name, "text": text, "duration_ms": duration_ms},
+            {"id": call_id, "name": name, "text": text, "duration_ms": duration_ms,
+             "kaynak": kaynak},
         )
 
     @staticmethod
-    def tool_error(call_id: str, name: str, error_type: str, text: str) -> Event:
+    def tool_error(
+        call_id: str, name: str, error_type: str, text: str, *, kaynak: str = ""
+    ) -> Event:
         return Event(
             "tool_error",
-            {"id": call_id, "name": name, "error_type": error_type, "text": text},
+            {"id": call_id, "name": name, "error_type": error_type, "text": text,
+             "kaynak": kaynak},
         )
+
+    @staticmethod
+    def findings(bulgular: list[dict[str, Any]], gecersiz: bool = False) -> Event:
+        """finish'in yapılandırılmış bulguları — arayüzde tablo olarak gösterilir.
+
+        `gecersiz`: model bulguları şemaya uygun veremedi, rapor bulgusuz
+        kabul edildi (bkz. agent/bulgular.py MAX_RED).
+        """
+        return Event("findings", {"items": bulgular, "invalid": gecersiz})
 
     @staticmethod
     def artifact(session_id: str, filename: str, caption: str = "") -> Event:

@@ -16,11 +16,14 @@ import logging
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 
 from backend import config
 from backend import query as query_engine
+from backend.agent.bulgular import MAX_RED as MAX_BULGU_RED
+from backend.agent.bulgular import dogrula as dogrula_bulgular
 from backend.agent.session import AgentSession
 from backend.fetch import client as fetch_client
 from backend.ingest import profile as P
@@ -171,15 +174,57 @@ TOOLS: list[dict] = [
         "function": {
             "name": "finish",
             "description": (
-                "Analizi bitirir ve bulguları sunar. Bulguları önem sırasına diz, "
-                "her birini sayıyla destekle."
+                "Analizi bitirir ve bulguları sunar. `summary` kullanıcının "
+                "okuyacağı rapordur: bulguları önem sırasına diz, her birini "
+                "sayıyla destekle. `bulgular` aynı sayıların yapılandırılmış "
+                "halidir: raporda verdiğin HER sayısal bulgu, hangi kırılıma ait "
+                "olduğuyla birlikte burada da olmalı."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "summary": {"type": "string", "description": "Bulgular, Türkçe"}
+                    "summary": {"type": "string", "description": "Rapor, Türkçe"},
+                    "bulgular": {
+                        "type": "array",
+                        "description": (
+                            "Raporun sayısal bulguları. Sayısal bulgu yoksa []."
+                        ),
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "metrik": {
+                                    "type": "string",
+                                    "description": "Ne ölçüldü: 'ciro', 'ciro_payi', 'iptal_orani'…",
+                                },
+                                "deger": {
+                                    "type": "number",
+                                    "description": (
+                                        "Ham sayı, tool çıktısından. 4,2 mn → 4200000; "
+                                        "yüzde → 42.2 (birim '%')"
+                                    ),
+                                },
+                                "kirilim": {
+                                    "type": "object",
+                                    "description": (
+                                        "Hangi gruba ait: {\"bolge\": \"Marmara\"}. "
+                                        "Toplam/genel değer için {}"
+                                    ),
+                                    "additionalProperties": {"type": "string"},
+                                },
+                                "birim": {"type": "string", "description": "'TL', '%', 'adet'…"},
+                                "kaynak": {
+                                    "type": "string",
+                                    "description": (
+                                        "Sayının geldiği tool çıktısının etiketi, "
+                                        "örn. 'a3' (çıktıların başındaki [kaynak: a3])"
+                                    ),
+                                },
+                            },
+                            "required": ["metrik", "deger", "kirilim"],
+                        },
+                    },
                 },
-                "required": ["summary"],
+                "required": ["summary", "bulgular"],
             },
         },
     },
@@ -381,10 +426,29 @@ async def handle_add_dataset(
     )
 
 
-async def handle_finish(session: AgentSession, summary: str = "") -> ToolResult:
+async def handle_finish(
+    session: AgentSession, summary: str = "", bulgular: Any = None
+) -> ToolResult:
+    temiz, hata = dogrula_bulgular(bulgular)
+
+    if hata is not None:
+        session.bulgu_red_sayisi += 1
+        session.trace("finish_reddedildi", hata=hata, deneme=session.bulgu_red_sayisi)
+        if session.bulgu_red_sayisi <= MAX_BULGU_RED:
+            # Modele geri dön: düzeltip tekrar çağırsın. Hata türü ayrı ki
+            # eval "şema ihlali"ni diğer tool hatalarından ayırabilsin.
+            return ToolResult(text=hata, ok=False, error_type="BulguSemasi")
+        # Tavan aşıldı: raporu bulgusuz kabul et, işaretle. Ürün takılmasın.
+        log.warning("[%s] bulgular %d kez reddedildi — bulgusuz kabul ediliyor",
+                    session.id, session.bulgu_red_sayisi)
+        session.bulgular_gecersiz = True
+        temiz = []
+
     session.finished = True
     session.final_summary = summary
-    session.trace("finish", summary=summary)
+    session.final_bulgular = temiz
+    session.trace("finish", summary=summary, bulgular=temiz,
+                  bulgular_gecersiz=session.bulgular_gecersiz)
     return ToolResult(text="Analiz tamamlandı.")
 
 

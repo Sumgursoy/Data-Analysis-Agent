@@ -210,6 +210,19 @@ pre.cikti.hata { background: var(--hata-zemin); color: var(--hata); }
   margin-top: 6px;
 }
 
+/* finish'in yapılandırılmış bulguları */
+.bulgular {
+  border: 1px solid var(--kenar); border-radius: 8px; background: var(--panel);
+  padding: 8px; margin-bottom: 12px; overflow-x: auto;
+}
+.bulgular table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.bulgular th, .bulgular td {
+  text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--kenar);
+}
+.bulgular th { color: var(--soluk); font-weight: 600; font-size: 12px; }
+.bulgular td.sayi { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bulgular tr:last-child td { border-bottom: none; }
+
 .hata-kutu {
   background: var(--hata-zemin); border: 1px solid #f0b4ae;
   color: var(--hata); padding: 10px 13px; border-radius: 8px;

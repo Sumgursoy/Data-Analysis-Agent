@@ -71,6 +71,26 @@ def _kod(kaynak: str, cikti: str = "") -> dict[str, Any]:
     return hucre
 
 
+def _bulgu_tablosu(bulgular: list[dict[str, Any]]) -> list[str]:
+    """finish'in yapılandırılmış bulgularını Markdown tablosuna çevirir."""
+    if not bulgular:
+        return []
+
+    def _hucre(x: Any) -> str:
+        return str(x).replace("|", "\\|")
+
+    satirlar = ["\n", "| Metrik | Kırılım | Değer | Birim | Kaynak |\n",
+                "|---|---|---:|---|---|\n"]
+    for b in bulgular:
+        kirilim = ", ".join(f"{k}={v}" for k, v in (b.get("kirilim") or {}).items()) or "—"
+        satirlar.append(
+            f"| {_hucre(b.get('metrik', ''))} | {_hucre(kirilim)} | "
+            f"{_hucre(b.get('deger', ''))} | {_hucre(b.get('birim', ''))} | "
+            f"{_hucre(b.get('kaynak', ''))} |\n"
+        )
+    return satirlar
+
+
 def build_notebook(session_id: str) -> dict[str, Any]:
     oturum = AgentSession(session_id)
     izler = oturum.read_trace()
@@ -130,9 +150,9 @@ def build_notebook(session_id: str) -> dict[str, Any]:
             hucreler.append(_md([f"*Üretilen grafik:* `{iz.get('path', '')}`\n"]))
 
         elif tip == "finish":
-            hucreler.append(
-                _md(["## Bulgular\n", "\n", f"{iz.get('summary', '')}\n"])
-            )
+            satirlar = ["## Bulgular\n", "\n", f"{iz.get('summary', '')}\n"]
+            satirlar += _bulgu_tablosu(iz.get("bulgular") or [])
+            hucreler.append(_md(satirlar))
 
     return {
         "cells": hucreler,

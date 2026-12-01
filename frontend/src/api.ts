@@ -3,8 +3,17 @@
 export type AgentEvent = {
   type:
     | "status" | "thinking" | "message" | "tool_call" | "tool_result"
-    | "tool_error" | "artifact" | "dataset_ready" | "error" | "done";
+    | "tool_error" | "artifact" | "dataset_ready" | "findings" | "error" | "done";
   [key: string]: unknown;
+};
+
+/** finish'in yapılandırılmış bulgusu (backend/agent/bulgular.py). */
+export type Bulgu = {
+  metrik: string;
+  deger: number;
+  kirilim: Record<string, string>;
+  birim: string;
+  kaynak: string;
 };
 
 export type DatasetView = {

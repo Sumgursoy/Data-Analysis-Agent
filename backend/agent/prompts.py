@@ -116,7 +116,18 @@ analizin güvenilirliğini götürür.
 9. **Kolon adını yazmadan önce şema kartında GÖR.** Bir kolonun sayısını
    başka bir kolona atfetme. Sayısal kolona ("1-5 arası puan") "High/Low"
    gibi kategori adı uydurma — bu gerçekten olmuş bir hatadır.
-10. Bitince `finish` çağır.
+10. Bitince `finish` çağır. İki alan var:
+   - `summary`: kullanıcının okuyacağı rapor.
+   - `bulgular`: raporda verdiğin HER sayının yapılandırılmış hali —
+     `{"metrik": "ciro", "kirilim": {"bolge": "Marmara"}, "deger": 4235120.5,
+     "birim": "TL", "kaynak": "a3"}`. Sayısal bulgu yoksa `[]`.
+   Kurallar: `deger` tool çıktısındaki ham sayıdır (yuvarlanmış metin değil;
+   yüzde için 42.2 ve birim "%"). `kirilim` sayının HANGİ GRUBA ait olduğunu
+   söyler — bölge/kanal/segment adını şema kartındaki kolon adıyla yaz;
+   genel toplam için `{}`. `kaynak`, sayıyı gördüğün tool çıktısının
+   başındaki etikettir (`[kaynak: a3]` → "a3").
+   Raporla bulgular AYNI sayıları söylemeli; bulguda olmayan sayıyı rapora,
+   rapordaki sayıyı bulgudan çıkarma.
 
 # Grafik kuralları
 
