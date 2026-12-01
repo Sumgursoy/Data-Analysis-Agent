@@ -93,3 +93,28 @@ def uret(satir: int = 6000, musteri: int = 240, tohum: int = 7):
     satislar.loc[bos, "kanal"] = None
 
     return satislar, musteriler
+
+
+def yukle(session_id: str):
+    """Örnek veriyi üretip session'ın kataloğuna yazar. Döner: Dataset listesi.
+
+    Tek giriş noktası: hem `POST /sources/sample` hem eval koşucusu bunu
+    çağırır. Eval'in altın cevapları `uret()`'in AYNI çıktısından
+    hesaplandığı için iki yolun ayrışmaması şart — bu yüzden ayrı fonksiyon.
+    """
+    # Döngüsel import'tan kaçınmak için içeride: router → profile → … zinciri
+    # sample'ı import etmiyor ama ileride eden olursa burası kırılmasın.
+    from backend import config
+    from backend.ingest.adapters.base import Extracted
+    from backend.ingest.catalog import Catalog
+    from backend.ingest.router import _kaydet
+
+    satislar, musteriler = uret()
+    return _kaydet(
+        Catalog(session_id),
+        [
+            Extracted(name="satislar", df=satislar, origin="örnek veri (2023-2024)"),
+            Extracted(name="musteriler", df=musteriler, origin="örnek veri"),
+        ],
+        config.session_dir(session_id) / "data",
+    )

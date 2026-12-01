@@ -19,7 +19,6 @@ from backend.fetch import client as fetch_client
 from backend.ingest.adapters import sql as sql_adapter
 from backend.ingest.adapters import web as web_adapter
 from backend.ingest.adapters.base import UnsupportedSource
-from backend.ingest.catalog import Catalog
 from backend.ingest.router import ingest_database, ingest_file, ingest_html
 from backend.sandbox.manager import manager
 
@@ -135,22 +134,9 @@ async def add_sample(
     """
     _session_var_mi(session_id)
 
-    def _uret():
-        from backend.ingest.adapters.base import Extracted
-        from backend.ingest.router import _kaydet
-        from backend.ingest.sample import uret
+    from backend.ingest.sample import yukle
 
-        satislar, musteriler = uret()
-        return _kaydet(
-            Catalog(session_id),
-            [
-                Extracted(name="satislar", df=satislar, origin="örnek veri (2023-2024)"),
-                Extracted(name="musteriler", df=musteriler, origin="örnek veri"),
-            ],
-            config.session_dir(session_id) / "data",
-        )
-
-    datasets = await run_in_threadpool(_uret)
+    datasets = await run_in_threadpool(yukle, session_id)
     background.add_task(manager.ensure, session_id)
     return _yanit(session_id, datasets)
 

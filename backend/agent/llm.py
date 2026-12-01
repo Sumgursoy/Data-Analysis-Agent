@@ -85,6 +85,43 @@ class QuotaError(LLMError):
     """
 
 
+def _hedef_adi(base_url: str | None) -> str:
+    return base_url or "OpenAI"
+
+
+def _api_hatasini_cevir(e: Exception, base_url: str | None) -> LLMError:
+    """openai SDK hatalarını kullanıcıya gösterilebilir LLMError'a çevirir.
+
+    İki backend'de aynı blok tekrar ediyordu; hedef adı artık global
+    config'ten değil backend'in KENDİ base_url'inden geliyor — eval aynı
+    süreçte OpenAI ve OpenRouter'ı birlikte koşturuyor, hata mesajı doğru
+    sunucuyu göstermeli.
+    """
+    hedef = _hedef_adi(base_url)
+    if isinstance(e, openai.AuthenticationError):
+        return LLMError(f"{hedef} API anahtarı geçersiz. .env dosyasını kontrol et.")
+    if isinstance(e, openai.RateLimitError):
+        if _kota_hatasi_mi(e):
+            return QuotaError(
+                f"{hedef} hesabında kredi kalmadı. Sağlayıcının faturalama "
+                "sayfasından kredi yükle. (Beklemek çözmez.)"
+            )
+        return LLMError("Rate limit'e takıldık. Biraz bekleyip tekrar dene.")
+    if isinstance(e, openai.APIConnectionError):
+        return LLMError(f"{hedef} adresine bağlanılamadı: {e}")
+    if isinstance(e, openai.APIStatusError):
+        return LLMError(f"LLM API hatası ({e.status_code}): {e.message}")
+    return LLMError(str(e))
+
+
+_SDK_HATALARI = (
+    openai.AuthenticationError,
+    openai.RateLimitError,
+    openai.APIConnectionError,
+    openai.APIStatusError,
+)
+
+
 def _kota_hatasi_mi(e: openai.RateLimitError) -> bool:
     govde = getattr(e, "body", None)
     hata = govde.get("error", govde) if isinstance(govde, dict) else {}
@@ -115,9 +152,25 @@ class LLMBackend(Protocol):
 class ChatCompletionsBackend:
     """/v1/chat/completions konuşan her sunucu ile çalışır."""
 
-    def __init__(self, *, api_key: str, base_url: str | None, model: str):
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        base_url: str | None,
+        model: str,
+        reasoning_effort: str | None = None,
+    ):
         self._client = openai.AsyncOpenAI(api_key=api_key, base_url=base_url)
         self._model = model
+        self._base_url = base_url
+        # Boş/None → parametre hiç gönderilmez. gpt-5.6 ailesinde "none"
+        # ZORUNLU (bkz. modül docstring'i); OpenRouter'daki akıl yürüten açık
+        # modellerde ise "none" düşünmeyi kapatabilir — o yüzden backend başına.
+        self._reasoning_effort = reasoning_effort
+
+    @property
+    def model(self) -> str:
+        return self._model
 
     async def complete(self, messages, tools=None) -> LLMResult:
         kwargs: dict[str, Any] = {
@@ -127,27 +180,13 @@ class ChatCompletionsBackend:
         }
         if tools:
             kwargs["tools"] = tools
-            # gpt-5.6 ailesi bu uçta tool + akıl yürütmeyi birlikte kabul
-            # etmiyor. Açık modellerde bu parametre yok sayılır.
-            if config.CHAT_REASONING_EFFORT:
-                kwargs["reasoning_effort"] = config.CHAT_REASONING_EFFORT
+            if self._reasoning_effort:
+                kwargs["reasoning_effort"] = self._reasoning_effort
 
         try:
             response = await self._client.chat.completions.create(**kwargs)
-        except openai.AuthenticationError as e:
-            raise LLMError("API anahtarı geçersiz. .env dosyasını kontrol et.") from e
-        except openai.RateLimitError as e:
-            if _kota_hatasi_mi(e):
-                raise QuotaError(
-                    "Hesapta kredi kalmadı. platform.openai.com → Settings → "
-                    "Billing üzerinden kredi yükle. (Beklemek çözmez.)"
-                ) from e
-            raise LLMError("Rate limit'e takıldık. Biraz bekleyip tekrar dene.") from e
-        except openai.APIConnectionError as e:
-            target = config.LLM_BASE_URL or "OpenAI"
-            raise LLMError(f"{target} adresine bağlanılamadı: {e}") from e
-        except openai.APIStatusError as e:
-            raise LLMError(f"LLM API hatası ({e.status_code}): {e.message}") from e
+        except _SDK_HATALARI as e:
+            raise _api_hatasini_cevir(e, self._base_url) from e
 
         msg = response.choices[0].message
 
@@ -192,9 +231,21 @@ class ResponsesBackend:
     denemeler ve session yalıtımı böylece basit kalıyor.
     """
 
-    def __init__(self, *, api_key: str, base_url: str | None, model: str):
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        base_url: str | None,
+        model: str,
+        reasoning_effort: str | None = None,  # responses'ta kullanılmıyor
+    ):
         self._client = openai.AsyncOpenAI(api_key=api_key, base_url=base_url)
         self._model = model
+        self._base_url = base_url
+
+    @property
+    def model(self) -> str:
+        return self._model
 
     async def complete(self, messages, tools=None) -> LLMResult:
         talimat, girdi = _responses_girdisi(messages)
@@ -211,20 +262,8 @@ class ResponsesBackend:
 
         try:
             yanit = await self._client.responses.create(**kwargs)
-        except openai.AuthenticationError as e:
-            raise LLMError("API anahtarı geçersiz. .env dosyasını kontrol et.") from e
-        except openai.RateLimitError as e:
-            if _kota_hatasi_mi(e):
-                raise QuotaError(
-                    "Hesapta kredi kalmadı. platform.openai.com → Settings → "
-                    "Billing üzerinden kredi yükle. (Beklemek çözmez.)"
-                ) from e
-            raise LLMError("Rate limit'e takıldık. Biraz bekleyip tekrar dene.") from e
-        except openai.APIConnectionError as e:
-            hedef = config.LLM_BASE_URL or "OpenAI"
-            raise LLMError(f"{hedef} adresine bağlanılamadı: {e}") from e
-        except openai.APIStatusError as e:
-            raise LLMError(f"LLM API hatası ({e.status_code}): {e.message}") from e
+        except _SDK_HATALARI as e:
+            raise _api_hatasini_cevir(e, self._base_url) from e
 
         calls: list[ToolCall] = []
         for parca in yanit.output or []:
@@ -324,32 +363,56 @@ _BACKENDS = {
 }
 
 
-def build_backend() -> LLMBackend:
-    """config'e göre doğru backend'i kurar."""
-    if not config.API_KEY:
+_CONFIGTEN = object()  # "çağıran vermedi" işareti — None/"" anlamlı değerler
+
+
+def build_backend(
+    *,
+    model: str | None = None,
+    base_url: str | None | object = _CONFIGTEN,
+    api_key: str | None = None,
+    kind: str | None = None,
+    reasoning_effort: str | None | object = _CONFIGTEN,
+) -> LLMBackend:
+    """Bir LLM backend'i kurar.
+
+    Argümansız çağrı = eskisi gibi tamamen config'ten (API bunu kullanıyor).
+    Eval koşucusu ise aynı süreçte farklı sağlayıcıları (OpenAI + OpenRouter)
+    kurabilmek için alanları açıkça verir; verilmeyen alan config'ten gelir.
+
+    `kind` verilmezse config'teki kural uygulanır: base_url doluysa "chat",
+    boşsa (OpenAI) config.LLM_BACKEND.
+    """
+    url = config.LLM_BASE_URL if base_url is _CONFIGTEN else base_url
+    anahtar = api_key or config.API_KEY
+    if not anahtar:
         raise LLMError(
             "OPENAI_API_KEY tanımlı değil. .env.example dosyasını .env olarak "
             "kopyalayıp anahtarını yaz, sonra backend'i yeniden başlat. "
             "(Yerel modelde de bir değer gerekir — 'ollama' gibi bir şey yazman yeterli.)"
         )
 
-    cls = _BACKENDS.get(config.LLM_BACKEND)
+    if kind is None:
+        kind = config.LLM_BACKEND if base_url is _CONFIGTEN else ("chat" if url else "responses")
+    cls = _BACKENDS.get(kind)
     if cls is None:
         raise LLMError(
-            f"Bilinmeyen LLM_BACKEND={config.LLM_BACKEND!r}. "
+            f"Bilinmeyen LLM backend türü {kind!r}. "
             f"Geçerli değerler: {', '.join(_BACKENDS)}"
         )
 
+    efor = config.CHAT_REASONING_EFFORT if reasoning_effort is _CONFIGTEN else reasoning_effort
+    model_adi = model or config.MODEL
+
     log.info(
         "LLM backend=%s  model=%s  base_url=%s",
-        config.LLM_BACKEND,
-        config.MODEL,
-        config.LLM_BASE_URL or "OpenAI (varsayılan)",
+        kind, model_adi, url or "OpenAI (varsayılan)",
     )
     return cls(
-        api_key=config.API_KEY,
-        base_url=config.LLM_BASE_URL,
-        model=config.MODEL,
+        api_key=anahtar,
+        base_url=url,
+        model=model_adi,
+        reasoning_effort=efor or None,
     )
 
 

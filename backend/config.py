@@ -56,6 +56,36 @@ CHAT_REASONING_EFFORT = os.getenv("CHAT_REASONING_EFFORT", "none").strip()
 
 MAX_OUTPUT_TOKENS = 8000
 
+# OpenRouter — açık kaynak modelleri (Qwen, gpt-oss, Llama…) aynı chat
+# arayüzüyle çağırmak için. Sadece eval/benchmark ve isteğe bağlı kullanım;
+# uygulamanın varsayılan modeli yine OPENAI_* ayarlarından gelir.
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+
+# Model fiyatları — 1 MİLYON token başına USD: (giriş, çıkış).
+#
+# BİLEREK BOŞ BAŞLIYOR: fiyatlar sağlayıcının fiyat sayfasından elle
+# girilmeli, tahmin edilmemeli. Burada olmayan modelin maliyeti
+# "bilinmiyor" (None) olarak raporlanır — yanlış bir sayıdan iyidir.
+# Eval'in evals/modeller.yaml dosyası da model başına fiyat verebilir;
+# orada verilen değer buradakini ezer.
+#
+# Örnek: MODEL_FIYATLARI = {"gpt-5.4-mini": (0.25, 2.00)}
+MODEL_FIYATLARI: dict[str, tuple[float, float]] = {}
+
+
+def maliyet_usd(
+    model: str,
+    giris_token: int,
+    cikis_token: int,
+    fiyat: tuple[float, float] | None = None,
+) -> float | None:
+    """Token sayılarından USD maliyet. Fiyat bilinmiyorsa None."""
+    f = fiyat or MODEL_FIYATLARI.get(model)
+    if f is None:
+        return None
+    return (giris_token * f[0] + cikis_token * f[1]) / 1_000_000
+
 # ─────────────────────────────────────────────────────────────────
 #  Agent
 # ─────────────────────────────────────────────────────────────────
