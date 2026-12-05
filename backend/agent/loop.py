@@ -17,7 +17,7 @@ from backend import config
 from backend.agent import prompts, tools
 from backend.agent.events import Event
 from backend.agent.llm import LLMBackend, LLMError, QuotaError, ToolCall
-from backend.agent.session import AgentSession
+from backend.agent.session import AgentSession, etiketleri_temizle
 from backend.sandbox.manager import SandboxUnavailable
 
 log = logging.getLogger(__name__)
@@ -41,9 +41,10 @@ async def run(
     ardisik_hata = 0
     adim = 0
     giris_token = cikis_token = 0
+    finish_hatirlatildi = False
 
     log.info("[%s] TUR BAŞLADI · model=%s · soru=%r",
-             session.id, config.MODEL, user_message[:120])
+             session.id, getattr(backend, "model", config.MODEL), user_message[:120])
     yield Event.status("Analiz başlıyor…")
 
     for adim in range(1, config.MAX_ITERATIONS + 1):
@@ -68,12 +69,30 @@ async def run(
             ", ".join(c.name for c in sonuc.tool_calls) or "(yok — cevap veriyor)",
         )
 
+        metin = etiketleri_temizle(sonuc.text)
+
+        # finish'siz bitiş: model cevabı düz metinle verip duruyor. Bulgu
+        # tablosu ve eval'in yapılandırılmış ölçümü finish'e bağlı, o yüzden
+        # BİR KEZ hatırlat. ÖLÇÜLDÜ: gpt-5.4-mini ilk eval koşusunda 23
+        # sorunun 15'inde doğru cevabı bulup finish'i atladı; eski uygulama
+        # loglarında da 5 oturumun 3'ünde aynı davranış var — bulgular
+        # alanından önce de böyleydi. İkinci kez düz metin gelirse kabul.
+        if not sonuc.wants_tools and metin.strip() and not finish_hatirlatildi:
+            finish_hatirlatildi = True
+            log.info("[%s] adım %d · finish çağrılmadı — bir kez hatırlatılıyor",
+                     session.id, adim)
+            session.trace("finish_hatirlatildi", text=metin)
+            yield Event.thinking(metin)  # taslak cevap görünür kalsın (şeffaflık)
+            mesajlar.append({"role": "assistant", "content": sonuc.text})
+            mesajlar.append({"role": "user", "content": prompts.FINISH_HATIRLATMA})
+            continue
+
         # Modelin düz metni: tool çağırıyorsa ara düşünce, çağırmıyorsa cevap.
-        if sonuc.text.strip():
+        if metin.strip():
             yield (
-                Event.thinking(sonuc.text)
+                Event.thinking(metin)
                 if sonuc.wants_tools
-                else Event.message(sonuc.text)
+                else Event.message(metin)
             )
 
         if not sonuc.wants_tools:

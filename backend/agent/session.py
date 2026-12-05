@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,19 @@ from backend.sandbox.base import PipeKernel
 from backend.sandbox.manager import manager
 
 log = logging.getLogger(__name__)
+
+# Tool çıktılarının başına konan etiket — bkz. AgentSession.yeni_kaynak.
+_KAYNAK_ETIKETI = re.compile(r"\s*\[kaynak:\s*a\d+\]", re.IGNORECASE)
+
+
+def etiketleri_temizle(metin: str) -> str:
+    """Kullanıcıya gidecek metinden [kaynak: aN] etiketlerini siler.
+
+    Etiket modelin İÇ kullanımı için (bulgunun kaynağını göstersin diye).
+    ÖLÇÜLDÜ: ilk eval koşusunda model bir cevabın sonuna "[kaynak: a3]"
+    yazdı — kullanıcı anlamsız bir etiket görüyordu.
+    """
+    return _KAYNAK_ETIKETI.sub("", metin or "").strip()
 
 
 class AgentSession:

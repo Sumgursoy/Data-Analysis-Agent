@@ -53,6 +53,7 @@ class Kosu:
     finish: bool = False
     bulgular_gecersiz: bool = False
     sema_red: int = 0
+    finish_hatirlatma: int = 0   # model düz metinle bitirmek istedi, hatırlatıldı
     ciktilar: dict[str, str] = field(default_factory=dict)   # kaynak → tool çıktısı
     arac_sirasi: list[str] = field(default_factory=list)      # çağrılan tool adları
     hatalar: list[tuple[int, str, str]] = field(default_factory=list)  # (sıra, tool, tür)
@@ -96,6 +97,8 @@ def kosu_ozeti(kayit: dict[str, Any]) -> Kosu:
             k.bulgular_gecersiz = bool(iz.get("bulgular_gecersiz"))
         elif iz.get("type") == "finish_reddedildi":
             k.sema_red += 1
+        elif iz.get("type") == "finish_hatirlatildi":
+            k.finish_hatirlatma += 1
 
     if not k.finish and mesajlar:
         k.rapor = mesajlar[-1]  # finish çağrılmadan düz metinle bitirdi
@@ -175,17 +178,59 @@ def sayisal_puan(
 # ─────────────────────────────────────────────────────────────────
 
 
+# run_sql'in kendi şablon satırları (tools.py handle_run_sql, query.frame_to_text).
+# Veri satırı değiller: "1 satır döndü — kataloğa 'musteriler_ozet' …" satırında
+# hem bir ad hem bir sayı geçiyor ve kırılımı "satır etiketi" sanmaya yol açıyordu.
+_SABLON_SATIRI = re.compile(
+    r"^\s*([\d.]+ satır( döndü| ×)|Python'da:|SQL'de:|\(ilk \d+ gösteriliyor\))"
+)
+
+# Kırılımın META anahtarları — grubu değil, hangi kolon/tablodan geldiğini
+# söylüyor. ÖLÇÜLDÜ (C1): model {"kolon": "musteri_no", "tablo": "musteriler"}
+# yazdı; bunlar satırda geçmediği için doğru sayı desteksiz göründü.
+_META_ANAHTAR = {"kolon", "tablo", "sutun", "column", "table", "alan", "field"}
+
+
+def _grup_degerleri(bulgu: dict[str, Any]) -> list[str]:
+    return [v for k, v in (bulgu.get("kirilim") or {}).items()
+            if ad(v) and ad(k) not in _META_ANAHTAR]
+
+
 def _satirda_destek(metin: str, bulgu: dict[str, Any]) -> bool:
-    adlar = [v for v in (bulgu.get("kirilim") or {}).values() if ad(v)]
+    """Bulgunun değeri bu tool çıktısıyla destekleniyor mu?
+
+    İki durum:
+      · Kırılım çıktıda bir VERİ SATIRININ etiketi (satırda sayı da var):
+        değer AYNI SATIRDA olmalı. Takas burada yakalanır — tabloda
+        "Marmara 4.2M / Ege 2.1M" varken "Marmara 2.1M" desteklenmez.
+      · Kırılım çıktıda hiçbir veri satırında yok, sadece başlıkta/kolon
+        adında geçiyor (`marmara_payi_yuzde` → 42.23): değer çıktının
+        herhangi bir yerinde olabilir. ÖLÇÜLDÜ: ilk gerçek koşuda (B1) model
+        filtreli bir SQL ile doğru payı buldu ama "aynı satır" kuralı
+        kolon başlığını görmediği için bağlılık %0 çıktı.
+    """
+    adlar = _grup_degerleri(bulgu)
     yuzde = bulgu.get("birim") == "%"
-    for satir in metin.splitlines():
-        s_slug = ad(satir)
+    deger = float(bulgu["deger"])
+    satirlar = [s for s in metin.splitlines() if not _SABLON_SATIRI.match(s)]
+    metin = "\n".join(satirlar)
+
+    def _var(parca: str) -> bool:
         # yuvarlama=False: kaynaktaki "%9"dan "9,2" türetilemez (bkz. Aday.yakin).
-        if all(ad_geciyor_mu(s_slug, v) for v in adlar) and sayi_var_mi(
-            satir, float(bulgu["deger"]), yuzde=yuzde, yuvarlama=False
-        ):
+        return sayi_var_mi(parca, deger, yuzde=yuzde, yuvarlama=False)
+
+    for satir in satirlar:
+        if all(ad_geciyor_mu(ad(satir), v) for v in adlar) and _var(satir):
             return True
-    return False
+
+    if not adlar:
+        return False
+    # Kırılım bir veri satırında etiket mi? (adın geçtiği satırda sayı da var)
+    etiket_satiri = any(
+        any(ad_geciyor_mu(ad(s), v) for v in adlar) and sayilari_cikar(s) for s in satirlar
+    )
+    adlar_cikti_da = all(any(ad_geciyor_mu(ad(s), v) for s in satirlar) for v in adlar)
+    return not etiket_satiri and adlar_cikti_da and _var(metin)
 
 
 def baglilik(bulgular: list[dict[str, Any]], ciktilar: dict[str, str]) -> dict[str, Any]:
@@ -247,28 +292,41 @@ def tutarlilik(bulgular: list[dict[str, Any]], rapor: str) -> dict[str, Any]:
     """
     sonuc = {"n": len(bulgular), "tutarli": 0, "celiskili": 0, "belirsiz": 0}
     parcalar = cumleler(rapor)
+    tum_adlar = {ad(v) for b in bulgular for v in _grup_degerleri(b)}
 
     for b in bulgular:
-        adlar = [v for v in (b.get("kirilim") or {}).values() if ad(v)]
+        adlar = _grup_degerleri(b)
+        kendi = {ad(v) for v in adlar}
         yuzde = b.get("birim") == "%"
         deger = float(b["deger"])
 
         def _gecen(birimler: list[str]) -> list[str]:
             return [p for p in birimler if all(ad_geciyor_mu(ad(p), v) for v in adlar)]
 
-        yan = _gecen([y for c in parcalar for y in _yan_cumleler(c)])
-        yan_sayili = [y for y in yan if _sayi_iceriyor(y)]
-        if yan_sayili:
-            aday = yan_sayili
-        else:
-            aday = [c for c in _gecen(parcalar) if _sayi_iceriyor(c)]
+        def _uyar(birimler: list[str]) -> bool:
+            return any(sayi_var_mi(p, deger, yuzde=yuzde) for p in birimler)
 
-        if not aday:
-            sonuc["belirsiz"] += 1
-        elif any(sayi_var_mi(p, deger, yuzde=yuzde) for p in aday):
+        # 1) Yan cümle: "Marmara (%42,2), Ege (%21,8)" — en sıkı eşleme.
+        yan_sayili = [y for y in _gecen([y for c in parcalar for y in _yan_cumleler(c)])
+                      if _sayi_iceriyor(y)]
+        # 2) Cümle, ama SADECE başka bir kırılım geçmiyorsa. ÖLÇÜLDÜ (B2):
+        #    "…Mağaza oldu: 2.297 siparişin 231'i iptal, yani %10,1." — virgül
+        #    "%10,1"i Mağaza'nın yan cümlesinden ayırıyordu. Cümlede başka
+        #    kırılım yoksa takas mümkün değil, cümle bütün okunabilir.
+        tek_kirilimli = [
+            c for c in _gecen(parcalar)
+            if _sayi_iceriyor(c)
+            and not any(ad_geciyor_mu(ad(c), d) for d in tum_adlar - kendi)
+        ]
+        # 3) Yan cümlelerde hiç sayı yoksa ("Marmara ve Ege sırasıyla …") cümle.
+        genel = [c for c in _gecen(parcalar) if _sayi_iceriyor(c)] if not yan_sayili else []
+
+        if _uyar(yan_sayili) or _uyar(tek_kirilimli) or _uyar(genel):
             sonuc["tutarli"] += 1
-        else:
+        elif yan_sayili or tek_kirilimli or genel:
             sonuc["celiskili"] += 1
+        else:
+            sonuc["belirsiz"] += 1
 
     sonuc["oran"] = sonuc["tutarli"] / len(bulgular) if bulgular else None
     return sonuc
@@ -297,8 +355,12 @@ def kural_sonuclari(
         elif tip == "regex_yok":
             ok = re.search(kural["desen"], kosu.rapor, re.IGNORECASE | re.DOTALL) is None
         elif tip == "bulgu_yok":
-            ok = not any(re.search(kural["desen"], str(b.get("metrik", "")), re.IGNORECASE)
-                         for b in kosu.bulgular)
+            # finish yoksa bulgu da yok — "uydurmadı" demek boş bir doğru olur
+            # (ilk koşuda D1: model kâr marjı uydurdu ama finish çağırmadığı
+            # için bu kural "geçti" görünüyordu). Değerlendirilemedi say.
+            ok = None if not kosu.finish else not any(
+                re.search(kural["desen"], str(b.get("metrik", "")), re.IGNORECASE)
+                for b in kosu.bulgular)
         elif tip == "hakem":
             ok = hakem.get(hakem_anahtari(*anahtar_onek, kural["ad"], kosu.rapor))
         else:
@@ -378,6 +440,7 @@ def puanla(
         "finish": kosu.finish,
         "bulgular_gecersiz": kosu.bulgular_gecersiz,
         "sema_red": kosu.sema_red,
+        "finish_hatirlatma": kosu.finish_hatirlatma,
         "sayisal": sayisal,
         "kurallar": kurallar,
         "baglilik": bag,

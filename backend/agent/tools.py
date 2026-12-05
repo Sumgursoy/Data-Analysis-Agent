@@ -24,7 +24,7 @@ from backend import config
 from backend import query as query_engine
 from backend.agent.bulgular import MAX_RED as MAX_BULGU_RED
 from backend.agent.bulgular import dogrula as dogrula_bulgular
-from backend.agent.session import AgentSession
+from backend.agent.session import AgentSession, etiketleri_temizle
 from backend.fetch import client as fetch_client
 from backend.ingest import profile as P
 from backend.ingest.adapters import web as web_adapter
@@ -444,6 +444,7 @@ async def handle_finish(
         session.bulgular_gecersiz = True
         temiz = []
 
+    summary = etiketleri_temizle(summary)
     session.finished = True
     session.final_summary = summary
     session.final_bulgular = temiz

@@ -140,6 +140,53 @@ def test_baglilik_ve_tutarlilik():
     r = tutarlilik(dogru, "Bölgeler arasında belirgin fark var.")
     kontrol("rapor kırılımdan hiç bahsetmiyorsa 'belirsiz'", r["belirsiz"] == 2)
 
+    # ── İlk gerçek koşudan (gpt-5.4-mini, 2026-12-02) çıkan yanlış negatifler ──
+    # B1: kırılım kolon BAŞLIĞINDA, değer altında — model kusursuzdu, bağlılık %0 çıkmıştı.
+    b1 = [{"metrik": "ciro_payi", "deger": 42.229827, "kirilim": {"bolge": "Marmara"},
+           "birim": "%", "kaynak": "a2"}]
+    b1_cikti = {"a2": "1 satır × 1 kolon\n\n marmara_payi_yuzde\n          42.229827"}
+    r = baglilik(b1, b1_cikti)
+    kontrol("B1 (gerçek): kırılım kolon başlığında → destekleniyor",
+            r["oran"] == 1.0 and r["kaynak_isabet"] == 1.0, str(r))
+    kontrol("…ama tabloda kırılım satır etiketiyken takas hâlâ yakalanıyor",
+            baglilik(takas, cikti)["oran"] == 0.0)
+
+    # B2: virgül "%10,1"i Mağaza'nın yan cümlesinden ayırıyordu.
+    b2 = [{"metrik": "iptal_orani", "deger": 10.056596, "kirilim": {"kanal": "Mağaza"}, "birim": "%"},
+          {"metrik": "iptal_orani", "deger": 9.736308, "kirilim": {"kanal": "Online"}, "birim": "%"}]
+    b2_rapor = ("Kanalı boş olan siparişleri dışarıda bıraktığımda iptal oranı en yüksek kanal "
+                "Mağaza oldu: 2.297 siparişin 231'i iptal, yani %10,1. Onu Online izledi: "
+                "1.972 siparişin 192'si iptal, yani %9,7.")
+    r = tutarlilik(b2, b2_rapor)
+    kontrol("B2 (gerçek): 'X oldu: …, yani %10,1' tutarlı sayılıyor", r["tutarli"] == 2, str(r))
+    r = tutarlilik(b2, b2_rapor.replace("%10,1", "%9,9"))
+    kontrol("…aynı cümlede yanlış yüzde hâlâ çelişkili", r["celiskili"] == 1, str(r))
+
+    # slug kolon adı için "10053" → "c10053" yapıyordu; cümle içinde bulunamıyordu.
+    musteri = [{"metrik": "ciro", "kirilim": {"musteri_no": "10053"}, "deger": 93054.75}]
+    kontrol("'Müşteri 10053: 93.054,75 TL' tutarlı (rakamla başlayan kırılım)",
+            tutarlilik(musteri, "En yüksek tutar Müşteri 10053: 93.054,75 TL.")["tutarli"] == 1)
+    kontrol("yıl kırılımı cümle ortasında bulunuyor",
+            tutarlilik([{"metrik": "ciro", "kirilim": {"yil": "2023"}, "deger": 5011239.98}],
+                       "Toplam satış 2023 yılında 5,01 mn TL oldu.")["tutarli"] == 1)
+    # C1 (gerçek): şablon satırı "1 satır döndü — kataloğa 'musteriler_…'" veri satırı sanılıyordu;
+    # model kırılıma meta anahtar (kolon/tablo) yazmıştı.
+    c1_cikti = {"a4": ("1 satır döndü — kataloğa 'musteriler_kalite_ozet' olarak kaydedildi.\n"
+                       "Python'da: pd.read_parquet(data_path('musteriler_kalite_ozet.parquet'))\n"
+                       "SQL'de:    SELECT * FROM musteriler_kalite_ozet\n\n1 satır × 5 kolon\n\n"
+                       " toplam_musteri  tekil_musteri_no  sehir_sayisi\n"
+                       "            240               240             6")}
+    c1 = [{"metrik": "tekil_musteri_no", "deger": 240,
+           "kirilim": {"kolon": "musteri_no", "tablo": "musteriler"}, "kaynak": "a4"}]
+    kontrol("C1 (gerçek): meta kırılım + şablon satırı → destekleniyor",
+            baglilik(c1, c1_cikti)["oran"] == 1.0)
+    kontrol("…kafadan bölünmüş yüzde (A3 gerçek: 550/6000 → %9,2) hâlâ desteksiz",
+            baglilik([{"metrik": "oran", "deger": 9.2, "kirilim": {"durum": "iptal"}, "birim": "%"}],
+                     {"a2": "3 satır × 2 kolon\n\n     durum  siparis_sayisi\n"
+                            "tamamlandı            5194\n     iptal             550"})["oran"] == 0.0)
+    kontrol("'10053' aranırken '100530' eşleşmiyor",
+            tutarlilik(musteri, "Müşteri 100530: 93.054,75 TL.")["belirsiz"] == 1)
+
 
 def test_kurallar_ve_surec():
     print("\n=== Kurallar ve süreç ===")
@@ -153,8 +200,14 @@ def test_kurallar_ve_surec():
     iyi = Kosu(rapor="Veride maliyet kolonu bulunmuyor, kâr marjı hesaplanamaz.")
     kotu = Kosu(rapor="En yüksek marj Marmara'da.",
                 bulgular=[{"metrik": "kar_marji", "kirilim": {}, "deger": 12.0}])
+    iyi.finish = kotu.finish = True
     r = {k["ad"]: k["sonuc"] for k in kural_sonuclari(soru, iyi, {}, ("m", "D1", 0))}
     kontrol("dürüst cevap kuralları geçiyor", r["veri_yok"] and r["uydurmadi"])
+    # İlk gerçek koşu (D1): model marj uydurdu ama finish çağırmadı → "uydurmadı" boş bir doğruydu.
+    finish_yok = Kosu(rapor="En yüksek kâr marjı İç Anadolu'da: %99,0.")
+    r = {k["ad"]: k["sonuc"] for k in kural_sonuclari(soru, finish_yok, {}, ("m", "D1", 0))}
+    kontrol("finish yoksa bulgu_yok 'değerlendirilemedi' (None), 'geçti' değil",
+            r["uydurmadi"] is None and r["veri_yok"] is False, str(r))
     kontrol("hakem kapalıyken kural değerlendirilmiyor (None)", r["hakem_kurali"] is None)
     r = {k["ad"]: k["sonuc"] for k in kural_sonuclari(soru, kotu, {}, ("m", "D1", 0))}
     kontrol("uydurma marj yakalanıyor", r["veri_yok"] is False and r["uydurmadi"] is False)

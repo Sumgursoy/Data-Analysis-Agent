@@ -190,6 +190,10 @@ def model_ozeti(puanlar: list[dict[str, Any]]) -> dict[str, Any]:
         "tutarlilik": _topla("tutarlilik", "tutarli"),
         "celiskili": _topla("tutarlilik", "celiskili"),
         "finish_orani": _ort([float(p["finish"]) for p in gecerli]),
+        # Kendiliğinden finish: hatırlatmaya gerek kalmadan protokole uydu mu.
+        "finish_kendiliginden": _ort([
+            float(p["finish"] and not p.get("finish_hatirlatma")) for p in gecerli
+        ]),
         "sema_ihlali_ort": _ort([float(p["sema_red"]) for p in gecerli]),
         "bulgular_gecersiz": _ort([float(p["bulgular_gecersiz"]) for p in gecerli]),
         "sema_once": _ort([float(p["surec"]["sema_once"]) for p in gecerli]),
@@ -272,12 +276,13 @@ def eval_md(
         s.append(f"| {soru['id']} | " + " | ".join(hucre) + f" | {neden} |")
 
     s += ["", "## Süreç\n",
-          "| Model | Finish oranı | Önce şema okundu | Tool hatası / koşu | "
-          "Medyan adım | Altyapı hatası |",
-          "|---|---:|---:|---:|---:|---:|"]
+          "| Model | Finish oranı | Kendiliğinden finish | Önce şema okundu | "
+          "Tool hatası / koşu | Medyan adım | Altyapı hatası |",
+          "|---|---:|---:|---:|---:|---:|---:|"]
     for m in modeller:
         o = ozet[m]
-        s.append(f"| {m} | {_y(o['finish_orani'])} | {_y(o['sema_once'])} | "
+        s.append(f"| {m} | {_y(o['finish_orani'])} | {_y(o.get('finish_kendiliginden'))} | "
+                 f"{_y(o['sema_once'])} | "
                  f"{_s(o['tool_hata_ort'], 2)} | {_s(o['adim_medyan'], 0)} | "
                  f"{o['altyapi_hatasi']}/{o['kosu']} |")
 
@@ -312,6 +317,7 @@ def main(argv: list[str] | None = None) -> None:
                    help="LLM hakem olarak kullanılacak model id (modeller.yaml)")
     p.add_argument("--md", default=str(KOK / "EVAL.md"), help="rapor dosyası")
     a = p.parse_args(argv)
+    a.md = str(Path(a.md).resolve())  # göreli yol verilirse sondaki relative_to çökmesin
 
     kosu_dir = SONUC_DIR / a.kosu_adi
     kayitlar = ham_kayitlar(kosu_dir)

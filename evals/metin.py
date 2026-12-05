@@ -159,8 +159,16 @@ def ad(deger: object) -> str:
 
     'İç Anadolu' ≡ 'ic_anadolu' ≡ 'IÇ ANADOLU'. Türkçe İ/ı tuzağı
     normalize.slug'da çözülü (bkz. test_normalize).
+
+    DİKKAT: slug KOLON ADI için yazıldı ve rakamla başlayan metnin başına
+    "c" ekliyor (tanımlayıcı rakamla başlayamaz): "10053" → "c10053".
+    Eşlemede bu, "Müşteri 10053" içinde 10053'ü bulamamak demek (A6 yıllar,
+    A8 müşteri no). Burada o önek geri alınıyor.
     """
-    return slug(str(deger), fallback="")
+    s = slug(str(deger), fallback="")
+    if len(s) > 1 and s[0] == "c" and s[1].isdigit() and str(deger).strip()[:1].isdigit():
+        s = s[1:]
+    return s
 
 
 def ad_geciyor_mu(metin_slug: str, deger: object) -> bool:

@@ -400,6 +400,38 @@ async def senaryo_7():
     kontrol("rapor yine de gösterildi",
             any(e.type == "message" and e.data["text"] == "Rapor." for e in olaylar))
 
+    # ── finish'siz bitiş: bir kez hatırlatılıyor ───────────────
+    # ÖLÇÜLDÜ: gpt-5.4-mini ilk eval koşusunda 23 sorunun 15'inde doğru cevabı
+    # düz metinle verip finish'i atladı → bulgu tablosu ve ölçüm kayboluyordu.
+    sid = "agent_s7c"
+    veri_hazirla(sid)
+    oturum = AgentSession(sid)
+    model = SahteModel([
+        ("", [("get_schema", {"name": "satis"})]),
+        ("Toplam ciro 30.484,81 TL. [kaynak: a1]", []),          # düz metin, finish yok
+        ("", [("finish", {"summary": "Toplam ciro 30.484,81 TL. [kaynak: a1]",
+                          "bulgular": [{"metrik": "ciro", "kirilim": {}, "deger": 30484.81,
+                                        "kaynak": "a1"}]})]),
+    ])
+    olaylar = [ev async for ev in loop.run(oturum, "toplam ciro?", model)]
+    kontrol("düz metin cevaptan sonra hatırlatıldı ve finish geldi",
+            oturum.finished and oturum.final_bulgular, str([e.type for e in olaylar]))
+    hatirlatma = [m for m in model.gorulen_mesajlar[-1]
+                  if m.get("role") == "user" and "finish" in str(m.get("content"))]
+    kontrol("modele hatırlatma mesajı gitti", len(hatirlatma) == 1)
+    kontrol("trace'e finish_hatirlatildi yazıldı",
+            any(i["type"] == "finish_hatirlatildi" for i in oturum.read_trace()))
+    mesajlar = [e.data["text"] for e in olaylar if e.type in ("message", "thinking")]
+    kontrol("[kaynak: aN] etiketi kullanıcıya gitmiyor",
+            mesajlar and not any("[kaynak" in m for m in mesajlar), str(mesajlar))
+
+    # İkinci kez düz metin → kabul (sonsuz hatırlatma yok)
+    model = SahteModel([("Cevap bu.", []), ("Yine cevap bu.", [])])
+    olaylar = [ev async for ev in loop.run(oturum, "başka?", model)]
+    kontrol("ikinci düz metin kabul edildi, tur bitti",
+            olaylar[-1].type == "done" and model.cagri == 2
+            and any(e.type == "message" and e.data["text"] == "Yine cevap bu." for e in olaylar))
+
     # ── yeni tur durumu sıfırlıyor ─────────────────────────────
     model = SahteModel([("", [("finish", {"summary": "İkinci.", "bulgular": []})])])
     _ = [ev async for ev in loop.run(oturum, "tekrar", model)]
