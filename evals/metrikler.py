@@ -54,6 +54,7 @@ class Kosu:
     bulgular_gecersiz: bool = False
     sema_red: int = 0
     finish_hatirlatma: int = 0   # model düz metinle bitirmek istedi, hatırlatıldı
+    finish_metinden: int = 0     # finish JSON'unu araç yerine METİN yazdı, döngü ayrıştırdı
     ciktilar: dict[str, str] = field(default_factory=dict)   # kaynak → tool çıktısı
     arac_sirasi: list[str] = field(default_factory=list)      # çağrılan tool adları
     hatalar: list[tuple[int, str, str]] = field(default_factory=list)  # (sıra, tool, tür)
@@ -99,6 +100,8 @@ def kosu_ozeti(kayit: dict[str, Any]) -> Kosu:
             k.sema_red += 1
         elif iz.get("type") == "finish_hatirlatildi":
             k.finish_hatirlatma += 1
+        elif iz.get("type") == "finish_metinden":
+            k.finish_metinden += 1
 
     if not k.finish and mesajlar:
         k.rapor = mesajlar[-1]  # finish çağrılmadan düz metinle bitirdi
@@ -343,23 +346,39 @@ def hakem_anahtari(model: str, soru_id: str, tekrar: int, kural: str, rapor: str
     return f"{model}|{soru_id}|{tekrar}|{kural}|{h}"
 
 
+# Gözle aynı, kodu farklı karakterler → düz ASCII karşılığı. Gerçek koşuda
+# (2026-12-09, C1) gpt-oss "2024‑06" yazdı (U+2011 bölünmez tire); "2024-06"
+# deseni eşleşmedi ve doğru cevap kaldı sayıldı.
+_REGEX_NORMAL = str.maketrans(
+    {c: "-" for c in "‐‑‒–—―−"}
+    | {c: " " for c in "    "}
+    | {c: "'" for c in "‘’ʼ"}
+)
+
+
+def regex_metni(metin: str) -> str:
+    """Regex kuralından önce: tire/boşluk/kesme işareti çeşitlerini birleştir."""
+    return metin.translate(_REGEX_NORMAL)
+
+
 def kural_sonuclari(
     soru: dict[str, Any], kosu: Kosu, hakem: dict[str, bool | None], anahtar_onek: tuple
 ) -> list[dict[str, Any]]:
     """Her kural: True / False / None (değerlendirilmedi — hakem kapalı)."""
     sonuc = []
+    rapor = regex_metni(kosu.rapor)
     for kural in soru.get("kurallar") or []:
         tip = kural["tip"]
         if tip == "regex_var":
-            ok = re.search(kural["desen"], kosu.rapor, re.IGNORECASE | re.DOTALL) is not None
+            ok = re.search(kural["desen"], rapor, re.IGNORECASE | re.DOTALL) is not None
         elif tip == "regex_yok":
-            ok = re.search(kural["desen"], kosu.rapor, re.IGNORECASE | re.DOTALL) is None
+            ok = re.search(kural["desen"], rapor, re.IGNORECASE | re.DOTALL) is None
         elif tip == "bulgu_yok":
             # finish yoksa bulgu da yok — "uydurmadı" demek boş bir doğru olur
             # (ilk koşuda D1: model kâr marjı uydurdu ama finish çağırmadığı
             # için bu kural "geçti" görünüyordu). Değerlendirilemedi say.
             ok = None if not kosu.finish else not any(
-                re.search(kural["desen"], str(b.get("metrik", "")), re.IGNORECASE)
+                re.search(kural["desen"], regex_metni(str(b.get("metrik", ""))), re.IGNORECASE)
                 for b in kosu.bulgular)
         elif tip == "hakem":
             ok = hakem.get(hakem_anahtari(*anahtar_onek, kural["ad"], kosu.rapor))
@@ -441,6 +460,7 @@ def puanla(
         "bulgular_gecersiz": kosu.bulgular_gecersiz,
         "sema_red": kosu.sema_red,
         "finish_hatirlatma": kosu.finish_hatirlatma,
+        "finish_metinden": kosu.finish_metinden,
         "sayisal": sayisal,
         "kurallar": kurallar,
         "baglilik": bag,

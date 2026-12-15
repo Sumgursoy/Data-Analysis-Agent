@@ -1,0 +1,33 @@
+{
+ "ozet": {
+  "gpt-oss-120b": {
+   "kosu": 2,
+   "gecerli": 2,
+   "altyapi_hatasi": 0,
+   "pass_1": 1.0,
+   "pass_1_kaynakli": 1.0,
+   "pass_hepsi": 1.0,
+   "sayisal_dogruluk": 1.0,
+   "baglilik": 1.0,
+   "kaynak_isabet": 1.0,
+   "tutarlilik": 1.0,
+   "celiskili": 0.0,
+   "finish_orani": 1.0,
+   "finish_kendiliginden": 0.5,
+   "sema_ihlali_ort": 0.0,
+   "bulgular_gecersiz": 0.0,
+   "sema_once": 1.0,
+   "tool_hata_ort": 0.0,
+   "adim_medyan": 4.0,
+   "sure_p50": 14.535,
+   "sure_p95": 17.6895,
+   "token_ort": 21262.0,
+   "maliyet_ort": 0.00231939,
+   "kategori": {
+    "A": 1.0,
+    "B": 1.0
+   }
+  }
+ },
+ "hakem_insan_uyumu": null
+}

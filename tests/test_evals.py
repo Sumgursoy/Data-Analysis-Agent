@@ -212,6 +212,21 @@ def test_kurallar_ve_surec():
     r = {k["ad"]: k["sonuc"] for k in kural_sonuclari(soru, kotu, {}, ("m", "D1", 0))}
     kontrol("uydurma marj yakalanıyor", r["veri_yok"] is False and r["uydurmadi"] is False)
 
+    # Gerçek koşu 2026-12-09 C1: gpt-oss "2024‑06" (U+2011 bölünmez tire) yazdı,
+    # "2024-06" deseni eşleşmedi → doğru cevap kaldı sayıldı.
+    soru = {"id": "C1", "kurallar": [{"ad": "ay", "tip": "regex_var", "desen": "2024-06"}]}
+    k = Kosu(rapor="Tarih eksikliği: 2024‑06 ayı tamamen yok")
+    r = {x["ad"]: x["sonuc"] for x in kural_sonuclari(soru, k, {}, ("m", "C1", 0))}
+    kontrol("Unicode tire (U+2011) normal tire gibi eşleşiyor", r["ay"] is True)
+    c1 = next(s for s in sorulari_yukle() if s["id"] == "C1")
+    for metin, beklenen in [
+        ("Zaman serisinde bir ay eksik.", True),
+        ("Satışlarda 24 aydan 1’inde hiç kayıt yok.", True),   # kıvrık kesme işareti
+        ("Kanal kolonunda 148 boş değer var.", False),             # boşluktan söz yok
+    ]:
+        r = {x["ad"]: x["sonuc"] for x in kural_sonuclari(c1, Kosu(rapor=metin), {}, ("m", "C1", 0))}
+        kontrol(f"C1 ay_boslugu: {metin[:30]!r} → {beklenen}", r["ay_boslugu"] is beklenen)
+
     k = Kosu(arac_sirasi=["get_schema", "run_python", "run_python"],
              hatalar=[(2, "run_python", "KeyError"), (5, "finish", "BulguSemasi")],
              basarilar=[(1, "get_schema"), (3, "run_python")])

@@ -10,7 +10,9 @@ Döngü event üretir, HTTP bilmez. api/chat.py bu event'leri SSE'ye çevirir.
 
 from __future__ import annotations
 
+import json
 import logging
+import re
 from collections.abc import AsyncIterator
 
 from backend import config
@@ -71,20 +73,46 @@ async def run(
 
         metin = etiketleri_temizle(sonuc.text)
 
-        # finish'siz bitiş: model cevabı düz metinle verip duruyor. Bulgu
-        # tablosu ve eval'in yapılandırılmış ölçümü finish'e bağlı, o yüzden
-        # BİR KEZ hatırlat. ÖLÇÜLDÜ: gpt-5.4-mini ilk eval koşusunda 23
-        # sorunun 15'inde doğru cevabı bulup finish'i atladı; eski uygulama
-        # loglarında da 5 oturumun 3'ünde aynı davranış var — bulgular
-        # alanından önce de böyleydi. İkinci kez düz metin gelirse kabul.
-        if not sonuc.wants_tools and metin.strip() and not finish_hatirlatildi:
-            finish_hatirlatildi = True
-            log.info("[%s] adım %d · finish çağrılmadı — bir kez hatırlatılıyor",
+        # finish'i ARAÇ yerine METİN olarak yazdı: {"summary": …, "bulgular": …}.
+        # ÖLÇÜLDÜ (eval 2026-12-09): gpt-oss-120b 69 koşunun 11'inde doğru
+        # cevabı bu biçimde verdi; kullanıcı ham JSON gördü ya da hiçbir şey.
+        # Zarfı biz açıyoruz ama torpil yok: AYNI handle_finish, aynı doğrulama.
+        if not sonuc.wants_tools and (finish_args := _metindeki_finish(metin)) is not None:
+            log.info("[%s] adım %d · finish metin olarak yazıldı — ayrıştırılıyor",
                      session.id, adim)
-            session.trace("finish_hatirlatildi", text=metin)
-            yield Event.thinking(metin)  # taslak cevap görünür kalsın (şeffaflık)
+            session.trace("finish_metinden")
+            tool_sonuc = await tools.dispatch(session, "finish", finish_args)
+            if session.finished:
+                for ev in _bitis_eventleri(session, user_message):
+                    yield ev
+                yield Event.done(
+                    steps=adim, input_tokens=giris_token, output_tokens=cikis_token
+                )
+                return
+            # Bulgular reddedildi: normal finish'teki gibi hatayı geri ver.
+            finish_hatirlatildi = True
             mesajlar.append({"role": "assistant", "content": sonuc.text})
-            mesajlar.append({"role": "user", "content": prompts.FINISH_HATIRLATMA})
+            mesajlar.append({"role": "user", "content":
+                             f"{tool_sonuc.text}\n\n{prompts.FINISH_ARAC_NOTU}"})
+            continue
+
+        # finish'siz bitiş: model cevabı düz metinle verip ya da BOŞ cevapla
+        # duruyor. Bulgu tablosu ve eval'in yapılandırılmış ölçümü finish'e
+        # bağlı, o yüzden BİR KEZ hatırlat. ÖLÇÜLDÜ: gpt-5.4-mini ilk eval
+        # koşusunda 23 sorunun 15'inde finish'i atladı; 2026-12-09 koşusunda
+        # 69'un 5'inde doğru SQL sonucunu alıp BOŞ cevapla bitirdi (kullanıcı
+        # hiçbir şey görmedi). İkinci kez finish'siz gelirse kabul.
+        if not sonuc.wants_tools and not finish_hatirlatildi:
+            finish_hatirlatildi = True
+            log.info("[%s] adım %d · finish çağrılmadı (%s) — bir kez hatırlatılıyor",
+                     session.id, adim, "metin" if metin.strip() else "BOŞ cevap")
+            session.trace("finish_hatirlatildi", text=metin)
+            if metin.strip():
+                yield Event.thinking(metin)  # taslak cevap görünür kalsın (şeffaflık)
+                mesajlar.append({"role": "assistant", "content": sonuc.text})
+                mesajlar.append({"role": "user", "content": prompts.FINISH_HATIRLATMA})
+            else:
+                mesajlar.append({"role": "user", "content": prompts.FINISH_BOS_HATIRLATMA})
             continue
 
         # Modelin düz metni: tool çağırıyorsa ara düşünce, çağırmıyorsa cevap.
@@ -96,6 +124,13 @@ async def run(
             )
 
         if not sonuc.wants_tools:
+            if not metin.strip():
+                # Hatırlatmaya rağmen yine boş — kullanıcıyı sessiz bırakma.
+                log.warning("[%s] adım %d · model cevap üretmeden durdu", session.id, adim)
+                yield Event.status(
+                    "Model bir cevap üretmeden durdu. Soruyu tekrar sorabilir "
+                    "ya da daraltabilirsin."
+                )
             session.history += [
                 {"role": "user", "content": user_message},
                 {"role": "assistant", "content": sonuc.text},
@@ -182,15 +217,8 @@ async def run(
                 ardisik_hata = 0
 
         if session.finished:
-            ozet = session.final_summary
-            if session.final_bulgular or session.bulgular_gecersiz:
-                yield Event.findings(session.final_bulgular, session.bulgular_gecersiz)
-            if ozet.strip():
-                yield Event.message(ozet)
-            session.history += [
-                {"role": "user", "content": user_message},
-                {"role": "assistant", "content": ozet},
-            ]
+            for ev in _bitis_eventleri(session, user_message):
+                yield ev
             yield Event.done(
                 steps=adim, input_tokens=giris_token, output_tokens=cikis_token
             )
@@ -209,6 +237,44 @@ async def run(
         output_tokens=cikis_token,
         reason="iteration_budget_exhausted",
     )
+
+
+def _bitis_eventleri(session: AgentSession, user_message: str):
+    """finish kabul edildi (araçla ya da metinden): bulgular + rapor + geçmiş."""
+    ozet = session.final_summary
+    if session.final_bulgular or session.bulgular_gecersiz:
+        yield Event.findings(session.final_bulgular, session.bulgular_gecersiz)
+    if ozet.strip():
+        yield Event.message(ozet)
+    session.history += [
+        {"role": "user", "content": user_message},
+        {"role": "assistant", "content": ozet},
+    ]
+
+
+_KOD_CITI = re.compile(r"^```[a-zA-Z]*\s*|\s*```$")
+
+
+def _metindeki_finish(metin: str) -> dict | None:
+    """Model finish'i araç yerine metin olarak yazdıysa argümanlarını döndürür.
+
+    Kabul edilen biçimler (gerçek koşulardan): düz JSON nesnesi ya da ```json
+    çitli blok; {"name": "finish", "arguments": {...}} sarmalı da açılır.
+    `summary` metin değilse None — sıradan bir JSON cevabı finish sayılmasın.
+    """
+    s = _KOD_CITI.sub("", metin.strip()).strip()
+    if not (s.startswith("{") and s.endswith("}")):
+        return None
+    try:
+        obj = json.loads(s)
+    except json.JSONDecodeError:
+        return None
+    if (isinstance(obj, dict) and isinstance(obj.get("arguments"), dict)
+            and obj.get("name") in (None, "finish")):
+        obj = obj["arguments"]
+    if not isinstance(obj, dict) or not isinstance(obj.get("summary"), str):
+        return None
+    return {"summary": obj["summary"], "bulgular": obj.get("bulgular")}
 
 
 def _sonuc_eventleri(

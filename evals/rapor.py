@@ -190,10 +190,14 @@ def model_ozeti(puanlar: list[dict[str, Any]]) -> dict[str, Any]:
         "tutarlilik": _topla("tutarlilik", "tutarli"),
         "celiskili": _topla("tutarlilik", "celiskili"),
         "finish_orani": _ort([float(p["finish"]) for p in gecerli]),
-        # Kendiliğinden finish: hatırlatmaya gerek kalmadan protokole uydu mu.
+        # Kendiliğinden finish: hatırlatmaya gerek kalmadan, ARAÇ olarak
+        # çağırarak protokole uydu mu. Metinden ayrıştırılan finish sayılmaz:
+        # o, ürünün toleransı — modelin protokol uyumu değil.
         "finish_kendiliginden": _ort([
-            float(p["finish"] and not p.get("finish_hatirlatma")) for p in gecerli
+            float(p["finish"] and not p.get("finish_hatirlatma")
+                  and not p.get("finish_metinden")) for p in gecerli
         ]),
+        "finish_metinden": _ort([float(bool(p.get("finish_metinden"))) for p in gecerli]),
         "sema_ihlali_ort": _ort([float(p["sema_red"]) for p in gecerli]),
         "bulgular_gecersiz": _ort([float(p["bulgular_gecersiz"]) for p in gecerli]),
         "sema_once": _ort([float(p["surec"]["sema_once"]) for p in gecerli]),
@@ -276,13 +280,13 @@ def eval_md(
         s.append(f"| {soru['id']} | " + " | ".join(hucre) + f" | {neden} |")
 
     s += ["", "## Süreç\n",
-          "| Model | Finish oranı | Kendiliğinden finish | Önce şema okundu | "
+          "| Model | Finish oranı | Kendiliğinden finish | Metinden finish | Önce şema okundu | "
           "Tool hatası / koşu | Medyan adım | Altyapı hatası |",
-          "|---|---:|---:|---:|---:|---:|---:|"]
+          "|---|---:|---:|---:|---:|---:|---:|---:|"]
     for m in modeller:
         o = ozet[m]
         s.append(f"| {m} | {_y(o['finish_orani'])} | {_y(o.get('finish_kendiliginden'))} | "
-                 f"{_y(o['sema_once'])} | "
+                 f"{_y(o.get('finish_metinden'))} | {_y(o['sema_once'])} | "
                  f"{_s(o['tool_hata_ort'], 2)} | {_s(o['adim_medyan'], 0)} | "
                  f"{o['altyapi_hatasi']}/{o['kosu']} |")
 
@@ -300,6 +304,10 @@ def eval_md(
     if any(ozet[m]["maliyet_ort"] is None for m in modeller):
         s.append("- Maliyet \"bilinmiyor\": `evals/modeller.yaml` içinde fiyat girilmemiş. "
                  "Fiyatlar tahmin edilmez.")
+    if any(ozet[m]["maliyet_ort"] is not None for m in modeller):
+        s.append("- Maliyet = token × `evals/modeller.yaml`'daki liste fiyatı (koşu başına "
+                 "ortalama). Önbellek (cached input) indirimi hesaba katılmaz → gerçek "
+                 "faturanın ÜST SINIRIDIR.")
     s.append("- Altyapı hatası (kota, bağlantı, zaman aşımı) alan koşular doğruluk "
              "hesabından çıkarılır; modelin yanlışı sayılmaz.")
     return "\n".join(s) + "\n"
@@ -367,7 +375,9 @@ def main(argv: list[str] | None = None) -> None:
     for m, o in ozet.items():
         print(f"{m:<28} pass@1 {_y(o['pass_1'])}  sayısal {_y(o['sayisal_dogruluk'])}  "
               f"bağlılık {_y(o['baglilik'])}  ({o['gecerli']} geçerli koşu)")
-    print(f"\n→ {Path(a.md).relative_to(KOK)} · {kosu_dir.relative_to(KOK)}/ozet.json")
+    md = Path(a.md)
+    md_goster = md.relative_to(KOK) if md.is_relative_to(KOK) else md  # repo dışına da yazılabilir
+    print(f"\n→ {md_goster} · {kosu_dir.relative_to(KOK)}/ozet.json")
 
 
 if __name__ == "__main__":

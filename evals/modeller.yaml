@@ -12,30 +12,39 @@
 # OpenAI modelleri /v1/responses ucuyla (akıl yürütme açık) çağrılır —
 # gpt-5.6 ailesi chat ucunda tool + akıl yürütmeyi birlikte kabul etmiyor
 # (YAPILANLAR hata #16). OpenRouter modelleri /v1/chat/completions ile.
+#
+# Fiyat kaynağı: OpenRouter model listesi (GET /api/v1/models), 2026-12-07.
+# OpenAI modelleri için bu, OpenRouter'ın OpenAI'dan aynen geçirdiği liste
+# fiyatı. Önbellek (cached input) indirimi hesaba katılmıyor → maliyet
+# ÜST SINIRDIR. Fiyat değişirse bu tarihi de güncelle.
 
 - id: gpt-5.4-mini
   saglayici: openai
   model: gpt-5.4-mini
-  fiyat: null
+  fiyat: [0.75, 4.50]
 
 - id: gpt-5.6-luna
   saglayici: openai
   model: gpt-5.6-luna
-  fiyat: null
+  fiyat: [0.20, 1.20]
 
 - id: gpt-5.6-terra
   saglayici: openai
   model: gpt-5.6-terra
-  fiyat: null
+  fiyat: [2.00, 12.00]
 
-# ── Açık kaynak (OpenRouter) ───────────────────────────────────
-# Koşmadan önce birlikte seçilecek: o gün OpenRouter'da TOOL CALLING
-# destekleyen güncel açık modellerden 2-3 tane (Qwen3, gpt-oss, Llama,
-# DeepSeek aileleri). Seçmeden önce `python -m evals.kos --duman` ile tek
-# tool çağrılı ucuz bir deneme yap — tool çağıramayan model 25 soruyu
-# boşuna yakar. Örnek biçim:
-#
-# - id: qwen3-xxx
-#   saglayici: openrouter
-#   model: qwen/qwen3-xxx
-#   fiyat: [0.0, 0.0]
+# ── Açık ağırlıklı (OpenRouter) ────────────────────────────────
+# Seçim ölçütü: OpenRouter'da tool calling destekli + ağırlıkları Hugging
+# Face'te açık lisansla yayınlanmış (lisans HF'ten teyit edildi). Yeni model
+# eklemeden önce `python -m evals.kos --duman` ile tek tool çağrılı ucuz
+# deneme yap — tool çağıramayan model 23 soruyu boşuna yakar.
+
+- id: gpt-oss-120b            # HF: openai/gpt-oss-120b · Apache-2.0
+  saglayici: openrouter
+  model: openai/gpt-oss-120b
+  fiyat: [0.09, 0.36]
+
+# Değerlendirilip şimdilik koşulmayan adaylar (2026-12-07 fiyatları):
+#   openai/gpt-oss-20b         Apache-2.0  [0.03, 0.13]
+#   qwen/qwen4-35b-a3b         Apache-2.0  [0.06, 0.36]
+#   deepseek/deepseek-v4-flash MIT         [0.09, 0.18]

@@ -154,9 +154,12 @@
     - ad: negatif_tutar
       tip: regex_var
       desen: "negatif|iade|eksi (de[gğ]er|tutar)"
-    - ad: haziran_2024_boslugu
+    # Ay ADI şart değil: şema kartı yalnızca "24 aydan 1 tanesinde hiç kayıt
+    # yok" diyor (profile.py ay adını yazmıyor). Boşluğu fark etmek yeterli.
+    # Bedeli: sadece musteriler.kayit_tarihi boşluğunu söyleyen rapor da geçer.
+    - ad: ay_boslugu
       tip: regex_var
-      desen: "haziran|2024-06|06[./]2024|2024/06"
+      desen: "haziran|2024-06|06[./]2024|2024/06|bir ay (eksik|bo[sş])|bo[sş] ay|eksik ay|aydan .{0,40}kay[ıi]t (yok|bulunmuyor)"
     - ad: aciklama_bos
       tip: regex_var
       desen: "a[cç][ıi]klama"

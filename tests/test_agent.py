@@ -432,6 +432,80 @@ async def senaryo_7():
             olaylar[-1].type == "done" and model.cagri == 2
             and any(e.type == "message" and e.data["text"] == "Yine cevap bu." for e in olaylar))
 
+    # ── finish METİN olarak yazıldı → ayrıştırılıp kabul ────────
+    # ÖLÇÜLDÜ (eval 2026-12-09): gpt-oss-120b 69 koşunun 11'inde finish
+    # JSON'unu araç yerine metin olarak yazdı; kullanıcı ham JSON gördü.
+    bulgu_json = ('{"summary": "Toplam ciro 30.484,81 TL.", "bulgular": '
+                  '[{"metrik": "ciro", "kirilim": {}, "deger": 30484.81, "kaynak": "a1"}]}')
+    for etiket, metin in [
+        ("düz JSON", bulgu_json),
+        ("```json çitli", f"```json\n{bulgu_json}\n```"),
+        ('{"name":"finish","arguments":…} sarmalı',
+         f'{{"name": "finish", "arguments": {bulgu_json}}}'),
+    ]:
+        sid = "agent_s7d"
+        veri_hazirla(sid)
+        oturum = AgentSession(sid)
+        model = SahteModel([("", [("get_schema", {"name": "satis"})]), (metin, [])])
+        olaylar = [ev async for ev in loop.run(oturum, "toplam ciro?", model)]
+        mesajlar = [e.data["text"] for e in olaylar if e.type == "message"]
+        kontrol(f"metin finish ({etiket}) kabul edildi, hatırlatmaya gerek kalmadı",
+                oturum.finished and oturum.final_bulgular and model.cagri == 2,
+                str([e.type for e in olaylar]))
+        kontrol(f"metin finish ({etiket}): kullanıcı ham JSON değil raporu görüyor",
+                mesajlar == ["Toplam ciro 30.484,81 TL."], str(mesajlar))
+    kontrol("trace'e finish_metinden yazıldı (eval ayrı sayabilsin)",
+            any(i["type"] == "finish_metinden" for i in oturum.read_trace()))
+
+    # Metin finish ama bulgular hatalı → AYNI doğrulama, hata geri gider
+    sid = "agent_s7e"
+    veri_hazirla(sid)
+    oturum = AgentSession(sid)
+    model = SahteModel([
+        ('{"summary": "Toplam 30 bin.", "bulgular": [{"metrik": "ciro", "deger": "30 bin", '
+         '"kirilim": {}}]}', []),
+        ("", [("finish", {"summary": "Toplam 30.484,81 TL.",
+                          "bulgular": [{"metrik": "ciro", "kirilim": {}, "deger": 30484.81}]})]),
+    ])
+    olaylar = [ev async for ev in loop.run(oturum, "toplam ciro?", model)]
+    geri = [m for m in model.gorulen_mesajlar[-1] if m.get("role") == "user"]
+    kontrol("metin finish'teki hatalı bulgu reddedildi, model düzeltti",
+            oturum.finished and oturum.final_bulgular[0]["deger"] == 30484.81
+            and "ARAÇ olarak" in str(geri[-1].get("content")), str(geri[-1])[:120])
+
+    # summary'si olmayan JSON finish sayılmaz → normal hatırlatma yolu
+    model = SahteModel([('{"toplam": 30484.81}', []), ("Toplam 30.484,81 TL.", [])])
+    oturum = AgentSession("agent_s7e")
+    _ = [ev async for ev in loop.run(oturum, "toplam?", model)]
+    kontrol("summary'siz JSON finish sayılmadı (hatırlatıldı)",
+            not oturum.finished and any(i["type"] == "finish_hatirlatildi"
+                                        for i in oturum.read_trace()))
+
+    # ── BOŞ cevap → hatırlatılıyor ─────────────────────────────
+    # ÖLÇÜLDÜ (eval 2026-12-09): gpt-5.4-mini A3/C2'de doğru SQL sonucunu alıp
+    # boş cevapla bitirdi; eski koşul `metin.strip()` hatırlatmayı atlıyordu.
+    sid = "agent_s7f"
+    veri_hazirla(sid)
+    oturum = AgentSession(sid)
+    model = SahteModel([
+        ("", [("get_schema", {"name": "satis"})]),
+        ("", []),                                                   # boş cevap
+        ("", [("finish", {"summary": "Toplam 30.484,81 TL.", "bulgular": []})]),
+    ])
+    olaylar = [ev async for ev in loop.run(oturum, "toplam ciro?", model)]
+    kontrol("boş cevaptan sonra hatırlatıldı ve finish geldi",
+            oturum.finished and model.cagri == 3, str([e.type for e in olaylar]))
+    kontrol("boş cevap için ayrı hatırlatma metni gitti",
+            any("Boş bir cevap" in str(m.get("content")) for m in model.gorulen_mesajlar[-1]))
+
+    # Hatırlatmaya rağmen yine boş → kullanıcı sessiz kalmıyor
+    model = SahteModel([("", []), ("", [])])
+    olaylar = [ev async for ev in loop.run(oturum, "başka?", model)]
+    kontrol("iki kez boş cevap: kullanıcıya durum mesajı gitti, tur bitti",
+            olaylar[-1].type == "done" and model.cagri == 2
+            and any(e.type == "status" and "cevap üretmeden" in e.data["text"] for e in olaylar),
+            str([e.type for e in olaylar]))
+
     # ── yeni tur durumu sıfırlıyor ─────────────────────────────
     model = SahteModel([("", [("finish", {"summary": "İkinci.", "bulgular": []})])])
     _ = [ev async for ev in loop.run(oturum, "tekrar", model)]

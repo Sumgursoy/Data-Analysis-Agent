@@ -22,7 +22,7 @@
    "sure_p50": 7.175,
    "sure_p95": 16.716,
    "token_ort": 19754.636363636364,
-   "maliyet_ort": null,
+   "maliyet_ort": 0.017019613636363642,
    "kategori": {
     "A": 1.0,
     "B": 1.0,

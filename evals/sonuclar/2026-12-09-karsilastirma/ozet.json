@@ -1,0 +1,65 @@
+{
+ "ozet": {
+  "gpt-5.4-mini": {
+   "kosu": 69,
+   "gecerli": 66,
+   "altyapi_hatasi": 0,
+   "pass_1": 0.8181818181818182,
+   "pass_1_kaynakli": 0.6818181818181818,
+   "pass_hepsi": 0.6818181818181818,
+   "sayisal_dogruluk": 0.9333333333333333,
+   "baglilik": 0.951310861423221,
+   "kaynak_isabet": 0.9512499999999998,
+   "tutarlilik": 0.8689138576779026,
+   "celiskili": 0.018726591760299626,
+   "finish_orani": 0.9090909090909091,
+   "finish_kendiliginden": 0.6060606060606061,
+   "sema_ihlali_ort": 0.015151515151515152,
+   "bulgular_gecersiz": 0.0,
+   "sema_once": 1.0,
+   "tool_hata_ort": 0.045454545454545456,
+   "adim_medyan": 3.0,
+   "sure_p50": 5.93,
+   "sure_p95": 11.6275,
+   "token_ort": 18518.045454545456,
+   "maliyet_ort": 0.01576029545454545,
+   "kategori": {
+    "A": 0.9,
+    "B": 1.0,
+    "C": 0.4166666666666667,
+    "D": 0.7777777777777778
+   }
+  },
+  "gpt-oss-120b": {
+   "kosu": 69,
+   "gecerli": 66,
+   "altyapi_hatasi": 0,
+   "pass_1": 0.696969696969697,
+   "pass_1_kaynakli": 0.5909090909090909,
+   "pass_hepsi": 0.5454545454545454,
+   "sayisal_dogruluk": 0.8222222222222222,
+   "baglilik": 0.897119341563786,
+   "kaynak_isabet": 0.8644688644688643,
+   "tutarlilik": 0.8683127572016461,
+   "celiskili": 0.13168724279835392,
+   "finish_orani": 0.8181818181818182,
+   "finish_kendiliginden": 0.16666666666666666,
+   "sema_ihlali_ort": 0.0,
+   "bulgular_gecersiz": 0.0,
+   "sema_once": 0.9848484848484849,
+   "tool_hata_ort": 0.09090909090909091,
+   "adim_medyan": 4.0,
+   "sure_p50": 9.795,
+   "sure_p95": 26.4475,
+   "token_ort": 27638.5,
+   "maliyet_ort": 0.002879926363636363,
+   "kategori": {
+    "A": 0.7333333333333333,
+    "B": 1.0,
+    "C": 0.4166666666666667,
+    "D": 0.4444444444444444
+   }
+  }
+ },
+ "hakem_insan_uyumu": null
+}

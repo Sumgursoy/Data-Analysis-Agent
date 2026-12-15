@@ -195,6 +195,20 @@ olarak da içindeki her sayıyı kırılımıyla ver (sayısal bulgu yoksa `[]`)
 Yeni analiz yapmana gerek yok; kullanıcıya soru soruyorsan soruyu `summary`'ye yaz.\
 """
 
+# Model hiçbir şey yazmadan, tool da çağırmadan durdu (eval 2026-12-09:
+# gpt-5.4-mini A3/C2'de doğru SQL sonucunu alıp BOŞ cevapla bitirdi).
+FINISH_BOS_HATIRLATMA = """\
+Boş bir cevap verdin; kullanıcı hiçbir şey görmedi. Analiz bittiyse şimdi \
+`finish` aracını çağır: `summary` kullanıcıya yazacağın rapor, `bulgular` \
+yukarıdaki tool çıktılarından gelen sayılar. Analiz bitmediyse sıradaki tool'u çağır.\
+"""
+
+# Model finish'in JSON'unu ARAÇ çağrısı yerine metin olarak yazdı ve
+# bulgular doğrulamadan geçmedi — hatayla birlikte bu not gider.
+FINISH_ARAC_NOTU = """\
+Not: `finish`'i JSON metni olarak yazdın. Metin olarak değil, ARAÇ olarak çağır.\
+"""
+
 
 # Aynı hataya üst üste takılan agent'a verilen dürtü.
 KURTARMA_NOTU = """\
