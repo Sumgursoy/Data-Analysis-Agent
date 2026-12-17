@@ -1,0 +1,11 @@
+# RAG (belge araması) — İSTEĞE BAĞLI. Uygulama bunlar olmadan da çalışır;
+# sadece belge araması kapalı olur.
+#   python -m pip install -r backend/requirements-rag.txt
+#
+# Neden ayrı: sentence-transformers torch'u çeker (~1-2 GB). Belge araması
+# kullanmayan bir kurulumu bu kadar büyütmek istemiyoruz.
+
+-r requirements.txt
+
+qdrant-client>=1.12.0          # vektör DB; gömülü mod + sparse (IDF) + RRF füzyonu
+sentence-transformers>=3.0.0   # yerel anlam modeli (BAAI/bge-m3) — ilk kullanımda ~2,3 GB iner

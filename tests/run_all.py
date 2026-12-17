@@ -35,6 +35,7 @@ TESTLER = [
     ("pdf", "test_pdf_kalite.py", "PDF kalite kapısı, başlık tespiti, metin kanalı"),
     ("evals", "test_evals.py", "Eval metrikleri, altın cevaplar, koşucu"),
     ("erisim", "test_erisim_seti.py", "RAG belgeleri ve altın erişim seti"),
+    ("rag", "test_rag.py", "Parçalama, Türkçe BM25, Qdrant arama, yıl filtresi"),
 ]
 
 

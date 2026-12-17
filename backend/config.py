@@ -232,6 +232,22 @@ def session_dir(session_id: str) -> Path:
 
 
 # ─────────────────────────────────────────────────────────────────
+#  RAG (belge araması) — isteğe bağlı: pip install -r backend/requirements-rag.txt
+# ─────────────────────────────────────────────────────────────────
+
+# Qdrant: QDRANT_URL verilirse sunucuya bağlanır; yoksa gömülü mod
+# (SQLite gibi: ayrı servis yok, veri bu klasörde durur).
+QDRANT_URL = os.getenv("QDRANT_URL") or None
+QDRANT_PATH = STORAGE_DIR / "rag" / "qdrant"
+
+# Örnek veriyle gelen belgeler (veri sözlüğü + iş kuralları).
+ORNEK_BELGE_DIR = BASE_DIR / "backend" / "ingest" / "ornek_belgeler"
+
+# Anlam modeli: "bge-m3" (yerel, ücretsiz, veri dışarı çıkmaz) ya da
+# "openai-small" (text-embedding-3-small; API'ye metin gider, ücretli).
+RAG_GOMUCU = os.getenv("RAG_GOMUCU", "bge-m3")
+
+# ─────────────────────────────────────────────────────────────────
 #  CORS
 # ─────────────────────────────────────────────────────────────────
 
