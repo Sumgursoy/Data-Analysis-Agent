@@ -1,0 +1,195 @@
+# Altın erişim seti — RAG'in "kütüphaneci" kısmının cevap anahtarı.
+#
+# Belgeler: backend/ingest/ornek_belgeler/*.md
+#
+# Her kayıt: bir arama sorgusu + o sorguda BULUNMASI GEREKEN cümle(ler).
+# Etiket parça numarası değil cümledir: belge nasıl parçalara bölünürse
+# bölünsün, altın cümleyi içeren parça "doğru parça" sayılır. Böylece
+# parçalama stratejisi değişince etiketler bozulmaz.
+#
+# Alanlar
+#   id     : benzersiz kimlik (R = retrieval)
+#   sorgu  : arama metni (agent'ın search_docs'a yazacağı türden)
+#   tur    : sorunun zorluk türü
+#       kolay     : sorgu belgedeki kelimelerle hemen hemen aynı
+#       esanlamli : aynı şey başka kelimelerle soruluyor (anlamsal arama sınavı)
+#       yil       : 2023 ve 2024 tanımları birbirine çok benziyor; doğru yıl bulunmalı
+#       coklu     : cevap birden fazla cümleye/bölüme dağılmış
+#       cevapsiz  : cevap belgelerde YOK; doğru davranış "bulamadım" demek
+#   yil    : sorgu belirli bir yıla aitse (geçerlilik filtresi için)
+#   altin  : bulunması gereken cümleler, belgedeki haliyle BİREBİR
+#            (boş liste = cevapsız soru)
+#   neden  : bu sorgu neyi sınıyor
+
+- id: R01
+  sorgu: "Büyük sipariş nasıl tanımlanır?"
+  tur: kolay
+  altin:
+    - belge: is_kurallari.md
+      cumle: "Tutarı 10.000 TL ve üzerinde olan sipariş büyük sipariş sayılır."
+  neden: En basit durum; sorgu ile cümle aynı kelimeleri kullanıyor.
+
+- id: R02
+  sorgu: "Kaç liralık bir sipariş büyük sayılıyor?"
+  tur: esanlamli
+  altin:
+    - belge: is_kurallari.md
+      cumle: "Tutarı 10.000 TL ve üzerinde olan sipariş büyük sipariş sayılır."
+  neden: '"Kaç lira" ↔ "10.000 TL"; kelime eşleşmesi zayıf.'
+
+- id: R03
+  sorgu: "2024 cirosuna hangi siparişler dahil edilir?"
+  tur: yil
+  yil: 2024
+  altin:
+    - belge: is_kurallari.md
+      cumle: "2024 yılından itibaren ciroya yalnızca durumu tamamlandı olan siparişler dahil edilir."
+  neden: R0 bulgusu — 2023 tanımı neredeyse aynı skoru alıyor; yıl karışmamalı.
+
+- id: R04
+  sorgu: "2023 yılında bekleyen siparişler satış hasılatına sayılıyor muydu?"
+  tur: yil
+  yil: 2023
+  altin:
+    - belge: is_kurallari.md
+      cumle: "2023 yılı cirosuna durumu tamamlandı veya beklemede olan siparişler dahil edilir."
+  neden: Hem yıl tuzağı hem eş anlamlı ("hasılat" ↔ "ciro", "bekleyen" ↔ "beklemede").
+
+- id: R05
+  sorgu: "İptal edilen siparişler ciroya dahil mi?"
+  tur: coklu
+  altin:
+    - belge: is_kurallari.md
+      cumle: "İptal edilen siparişler 2023 cirosuna dahil edilmez."
+    - belge: is_kurallari.md
+      cumle: "Beklemede ve iptal durumundaki siparişler 2024 ve sonrası ciroya dahil edilmez."
+  neden: Yıl belirtilmemiş; iki yılın kuralı da getirilmeli.
+
+- id: R06
+  sorgu: "Eksi tutarlı satırlar ne anlama geliyor?"
+  tur: esanlamli
+  altin:
+    - belge: veri_sozlugu.md
+      cumle: "Negatif `tutar` değerleri iadeyi gösterir; iade ayrı bir durum olarak değil, eksi tutarlı satır olarak kaydedilir."
+  neden: Kolon anlamı sözlükte; "eksi" ↔ "negatif".
+
+- id: R07
+  sorgu: "İadeler ciroyu nasıl etkiler?"
+  tur: coklu
+  altin:
+    - belge: is_kurallari.md
+      cumle: "İadeler cirodan düşülür."
+    - belge: is_kurallari.md
+      cumle: "Ciroya dahil olan durumdaki negatif tutarlı satırlar toplama olduğu gibi katılır; böylece iade tutarı kendiliğinden düşmüş olur."
+  neden: Çeldirici "Müşteri iade politikası" bölümü de "iade" içeriyor; ona kanmamalı.
+
+- id: R08
+  sorgu: "Online satışlar sisteme vergili mi vergisiz mi giriliyor?"
+  tur: esanlamli
+  altin:
+    - belge: is_kurallari.md
+      cumle: "Mağaza, Online ve Bayi kanallarının tutarları sisteme KDV dahil girilir ve KDV oranı yüzde 20'dir."
+  neden: '"Vergili" ↔ "KDV dahil".'
+
+- id: R09
+  sorgu: "Kurumsal kanal tutarlarında KDV var mı?"
+  tur: kolay
+  altin:
+    - belge: is_kurallari.md
+      cumle: "Kurumsal kanalın tutarları sisteme KDV hariç girilir."
+  neden: KDV bölümünde dört benzer cümle var; doğrusu seçilmeli.
+
+- id: R10
+  sorgu: "Raporlarda ciro KDV dahil mi veriliyor?"
+  tur: kolay
+  altin:
+    - belge: is_kurallari.md
+      cumle: "Şirket ciroyu KDV hariç raporlar."
+  neden: Ciro bölümleri de "ciro" içeriyor; doğru bölüm KDV.
+
+- id: R11
+  sorgu: "Müşteri tablosundaki şehir kolonunda ne var?"
+  tur: kolay
+  altin:
+    - belge: veri_sozlugu.md
+      cumle: "`sehir` kolonu, adına rağmen şehir değil müşterinin bağlı olduğu satış bölgesini tutar."
+  neden: Klasik veri sözlüğü sorusu.
+
+- id: R12
+  sorgu: "Bir müşterinin hangi bölgede olduğunu nereden öğrenirim?"
+  tur: esanlamli
+  altin:
+    - belge: veri_sozlugu.md
+      cumle: "`sehir` kolonu, adına rağmen şehir değil müşterinin bağlı olduğu satış bölgesini tutar."
+  neden: Sorguda "şehir" geçmiyor; satislar.bolge cümlesi de yakın ama müşteri bölgesi sorulan.
+
+- id: R13
+  sorgu: "Haziran 2024'te neden hiç satış görünmüyor?"
+  tur: coklu
+  yil: 2024
+  altin:
+    - belge: veri_sozlugu.md
+      cumle: "Haziran 2024 için hiç kayıt yoktur, çünkü o ay yeni ERP sistemine geçiş yapılmış ve siparişler aktarılamamıştır."
+    - belge: veri_sozlugu.md
+      cumle: "Haziran 2024'teki boşluk satış yapılmadığı anlamına gelmez; aylık karşılaştırmalarda bu ay dışarıda bırakılmalıdır."
+  neden: Verideki boş ay tuzağının açıklaması.
+
+- id: R14
+  sorgu: "Aktif müşteri kime denir?"
+  tur: kolay
+  altin:
+    - belge: is_kurallari.md
+      cumle: "Bir müşteri, ilgili takvim yılında en az 10 tamamlanmış siparişi varsa o yıl için aktif müşteri sayılır."
+  neden: Tanım sorusu.
+
+- id: R15
+  sorgu: "Düzenli alışveriş yapan müşteri nasıl belirlenir?"
+  tur: esanlamli
+  altin:
+    - belge: is_kurallari.md
+      cumle: "Bir müşteri, ilgili takvim yılında en az 10 tamamlanmış siparişi varsa o yıl için aktif müşteri sayılır."
+  neden: '"Düzenli alışveriş yapan" ↔ "aktif"; kelime ortaklığı neredeyse yok.'
+
+- id: R16
+  sorgu: "Kanal bilgisi boş olan siparişler neyi gösterir ve nasıl ele alınır?"
+  tur: coklu
+  altin:
+    - belge: veri_sozlugu.md
+      cumle: "`kanal` kolonunun boş olduğu siparişler eski kasa sisteminden aktarılmıştır ve kanal bilgisi kaybolmuştur."
+    - belge: is_kurallari.md
+      cumle: "Kanalı boş olan siparişlerin tutarları KDV dahil kabul edilir."
+  neden: Cevap iki AYRI belgeye dağılmış.
+
+- id: R17
+  sorgu: "Satış temsilcilerinin primi nasıl hesaplanıyor?"
+  tur: kolay
+  altin:
+    - belge: is_kurallari.md
+      cumle: "Satış temsilcisinin primi, kendi tamamlanmış siparişlerinin aylık toplamının yüzde 2'sidir."
+  neden: Çeldirici bölümün kendisi sorulursa onu bulabilmeli (çeldirici ≠ çöp).
+
+- id: R18
+  sorgu: "Açıklama kolonundaki sözleşmeli fiyat notu ne demek?"
+  tur: kolay
+  altin:
+    - belge: veri_sozlugu.md
+      cumle: '`aciklama` kolonundaki "sözleşmeli fiyat" notu, fiyatın yıllık kurumsal sözleşmeden geldiğini belirtir.'
+  neden: Serbest metin kolonundaki bir değerin anlamı.
+
+- id: R19
+  sorgu: "Kâr marjı nasıl hesaplanır?"
+  tur: cevapsiz
+  altin: []
+  neden: Belgelerde kâr yok (eval D1 ile aynı tema); bir şey getirmemeli ya da düşük skorla getirmeli.
+
+- id: R20
+  sorgu: "Müşteri memnuniyet puanı nereden geliyor?"
+  tur: cevapsiz
+  altin: []
+  neden: Belgelerde yok; "müşteri" kelimesi birçok bölümde geçiyor.
+
+- id: R21
+  sorgu: "Kargo ücreti ciroya dahil mi?"
+  tur: cevapsiz
+  altin: []
+  neden: En sinsi cevapsız soru — "ciroya dahil" kalıbı ciro bölümleriyle birebir örtüşüyor ama kargo hiç geçmiyor.

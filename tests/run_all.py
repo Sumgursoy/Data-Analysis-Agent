@@ -34,6 +34,7 @@ TESTLER = [
     ("export", "test_export_sources.py", "Örnek veri, notebook, PDF, ZIP"),
     ("pdf", "test_pdf_kalite.py", "PDF kalite kapısı, başlık tespiti, metin kanalı"),
     ("evals", "test_evals.py", "Eval metrikleri, altın cevaplar, koşucu"),
+    ("erisim", "test_erisim_seti.py", "RAG belgeleri ve altın erişim seti"),
 ]
 
 
