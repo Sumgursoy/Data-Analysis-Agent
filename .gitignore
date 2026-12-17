@@ -1,6 +1,9 @@
 # Sırlar
 .env
 
+# Kişisel notlar (mülakat hazırlığı, devir notları) — repoya girmez
+notlar/
+
 # Python
 .venv/
 __pycache__/
