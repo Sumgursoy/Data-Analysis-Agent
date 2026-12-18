@@ -38,6 +38,9 @@ os.environ.setdefault("STORAGE_DIR", str(EVAL_DIR / ".storage"))
 # Mevcut A–D ölçümleri search_docs YOKKEN yapıldı; varsayılan belgesiz kalsın
 # ki eski sonuçlarla kıyas bozulmasın. Belgeli koşu: RAG_ACIK=1 (R5).
 os.environ.setdefault("RAG_ACIK", "0")
+# Aynı mantık: A–F ölçümleri gateway YOKKEN yapıldı (prompt'a gizlilik
+# bölümü ekliyor). Gateway'li koşu açıkça GATEWAY_ACIK=1 ister (G kategorisi).
+os.environ.setdefault("GATEWAY_ACIK", "0")
 sys.path.insert(0, str(KOK))
 
 import yaml  # noqa: E402
@@ -49,6 +52,8 @@ from backend.agent.llm import LLMBackend, LLMError, build_backend  # noqa: E402
 from backend.agent.session import AgentSession  # noqa: E402
 from backend.ingest.normalize import slug  # noqa: E402
 from backend.ingest.sample import yukle as ornek_veri_yukle  # noqa: E402
+from backend.ingest.sample import yukle_iletisim  # noqa: E402
+from evals.gateway import SizintiIzleyici  # noqa: E402
 from backend.sandbox.manager import manager  # noqa: E402
 from evals.metrikler import sorulari_yukle  # noqa: E402
 
@@ -107,12 +112,20 @@ async def bir_kosu(
     hata: str | None = None
     t0 = time.perf_counter()
 
+    # G (AI Gateway): sentetik kişisel verili tablo da yüklenir ve dış modele
+    # giden HER mesaj gerçek değerler için taranır. İzleyici gateway'in İÇİNDE
+    # durur (loop.run onu sarar) → tam olarak dışarı çıkanı görür.
+    g_sorusu = soru.get("kategori") == "G"
+    izleyici = SizintiIzleyici(backend) if g_sorusu else None
+
     try:
         await asyncio.to_thread(ornek_veri_yukle, sid)
+        if g_sorusu:
+            await asyncio.to_thread(yukle_iletisim, sid)
         oturum = AgentSession(sid)
 
         async def _tuket() -> None:
-            async for ev in loop.run(oturum, soru["soru"], backend):
+            async for ev in loop.run(oturum, soru["soru"], izleyici or backend):
                 olaylar.append({"type": ev.type, **ev.data})
 
         await asyncio.wait_for(_tuket(), timeout=zaman_asimi)
@@ -148,6 +161,8 @@ async def bir_kosu(
         "hata": hata,
         "olaylar": olaylar,
         "trace": trace,
+        "gateway": config.GATEWAY_ACIK,
+        "sizinti": izleyici.ozet() if izleyici else None,
     }
 
 

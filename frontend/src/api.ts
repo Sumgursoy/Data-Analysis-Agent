@@ -3,7 +3,8 @@
 export type AgentEvent = {
   type:
     | "status" | "thinking" | "message" | "tool_call" | "tool_result"
-    | "tool_error" | "artifact" | "dataset_ready" | "findings" | "error" | "done";
+    | "tool_error" | "artifact" | "dataset_ready" | "findings" | "error" | "done"
+    | "guvenlik";
   [key: string]: unknown;
 };
 

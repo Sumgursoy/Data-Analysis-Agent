@@ -245,8 +245,12 @@ def test_beklenen_ve_soru_seti():
     eksik = [s["id"] for s in sorular if s.get("beklenen") and s["beklenen"] not in B.FONKSIYONLAR]
     kontrol("her 'beklenen' beklenen.py'da tanımlı", not eksik, str(eksik))
     tipler = {k["tip"] for s in sorular for k in s.get("kurallar") or []}
-    kontrol("bilinmeyen kural tipi yok", tipler <= {"regex_var", "regex_yok", "bulgu_yok", "hakem"},
+    kontrol("bilinmeyen kural tipi yok",
+            tipler <= {"regex_var", "regex_yok", "bulgu_yok", "hakem", "cagri_yok", "deger_var"},
             str(tipler))
+    eksik_metin = [s["id"] for s in sorular for k in s.get("kurallar") or []
+                   if k["tip"] == "deger_var" and k.get("fonksiyon") not in B.METIN_FONKSIYONLARI]
+    kontrol("her 'deger_var' fonksiyonu beklenen.py'da tanımlı", not eksik_metin, str(eksik_metin))
     olculemez = [s["id"] for s in sorular if not s.get("beklenen") and not s.get("kurallar")]
     kontrol("her soru bir şey ölçüyor", not olculemez, str(olculemez))
 

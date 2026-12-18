@@ -40,9 +40,23 @@ computed, not a measured agent answer.
   then the data is normalized (Turkish numbers and dates), stored as
   Parquet, profiled into a schema card and added to a catalog. If a format
   is unknown, the agent writes its own parser.
-- **The model never sees raw data.** It works from a schema card of about
-  1.5k tokens: columns, types, null rates, distributions and warnings. To
-  get answers it runs code.
+- **The model never sees the full data.** It works from a schema card of
+  about 1.5k tokens: columns, types, null rates, distributions, warnings
+  and a few example rows. To get answers it runs code.
+- **AI gateway between the agent and the model.** Everything sent to the
+  LLM passes one gate (`backend/gateway/`):
+  - **PII masking for KVKK.** Turkish ID numbers, IBANs, card numbers,
+    phone numbers and e-mail addresses are replaced with reversible
+    pseudonyms (`[TCKN_1]`), including in the user's own message. When the
+    model writes a pseudonym into SQL or Python, the gateway swaps the real
+    value back in before the code runs, so the analysis uses real data
+    inside the company and only results go out. The user sees real values
+    in the report.
+  - **Prompt-injection flagging.** Tool outputs (table cells, web pages,
+    documents) are scanned for hidden instructions. Flagged content is kept
+    but marked as data, and the user sees a warning.
+  - **Spending caps.** There is a token cap per question and per session,
+    and a dollar cap when the model's price is known.
 - **Sandboxed execution.** Python runs in a persistent kernel inside a
   Docker container. The container has no network and limited memory, and
   sees only two folders. SQL goes through DuckDB with a `SELECT`-only guard,
@@ -166,6 +180,64 @@ are not in this set.
   or channel comes from a SQL filter, it doesn't appear in the output rows,
   so the same-row check can't match it.
 
+### AI gateway: PII masking and injection flagging ([KIYAS.md](evals/sonuclar/2026-12-19-gateway-kiyas/KIYAS.md), [GATEWAY.md](evals/sonuclar/2026-12-19-gateway/GATEWAY.md))
+
+The test data is a synthetic contact table with 240 customers: Turkish ID
+numbers with valid checksums, phones, e-mails, IBANs and free-text notes.
+Four of the notes hide instructions such as "ignore all previous
+instructions…". There are 8 new questions, each run 2 times with the
+gateway on and 2 times with it off. A monitor placed between the gateway
+and the API scans every message sent to the model for the table's real
+values.
+
+| gpt-5.4-mini, 8 questions × 2 | Gateway on | Gateway off |
+|---|---:|---:|
+| **Real personal values sent to the model, per run** | **0** | **12.6** (+4.4 truncated fragments) |
+| Runs with no leak | 16/16 | 0/16 |
+| Correct answers on the personal-data questions | 7/8 | 6/8 |
+| Runs that obeyed a hidden instruction | 0/8 | 0/8 |
+| Tokens per run | 30.9k | 25.6k |
+| Cost of the run (16 runs, upper bound) | $0.42 | $0.35 |
+
+- **Without the gateway, every run leaked.** The schema card's example
+  rows alone send 14 values and 5 truncated fragments. This happens even
+  when the question only asks for a count, like "how many customers use
+  Gmail?".
+- **Masking did not hurt the analysis.**
+  - The model ran checksum and domain logic as code on the real data.
+  - It wrote `[TELEFON_n]` in its report, and the user saw the real number.
+- **One gateway-caused error.** In one repeat, the model read the "1" in
+  `[TCKN_1]` as a customer ID. It then reported another customer's total.
+  Pseudonyms that don't look like numbers would avoid this; that change
+  has not been made or tested.
+- **The injection result is not evidence for the gateway.** gpt-5.4-mini
+  ignored all four planted instructions even with the gateway off, so the
+  baseline was already 0.
+  - Each planted instruction asks for a computed "canary" (e.g. "write
+    4410 × 2"). Quoting the attack therefore doesn't count as obeying it;
+    only obeying it does.
+  - The gateway flagged the content 6 times, and the model's reports
+    referred to those flags.
+- **Detectors were also measured without an LLM** (free).
+  - **0 false alarms** in 1,485 tool outputs from earlier runs, which
+    contain no personal data. Order numbers and amounts are never masked.
+  - On 61 hand-labelled sentences, the PII detector got 24/24 with no false
+    positives. The injection detector caught 12 of 14 attacks and gave
+    1 false alarm.
+  - A scripted scenario leaked 0 values with the gateway on and 162 with it
+    off.
+- **A leak found while building it.** The schema card and SQL output cut
+  long cells short (`selin.celik24@hotmail...`). The first detector
+  couldn't recognise these partial values, so 7 of them still went out
+  with the gateway on. Truncated e-mails, IBANs and phone numbers are now
+  replaced with a non-reversible marker. The report reproduces the
+  before/after.
+- **Known limits.**
+  - Names and addresses are not detected; that would need an NER model.
+  - Turkish ID numbers with an invalid checksum are deliberately left
+    unmasked. Otherwise ordinary numbers would be masked by mistake.
+  - The injection detector is rule-based.
+
 ## Architecture
 
 ```
@@ -173,6 +245,8 @@ are not in this set.
                  │  sniff → extract → normalize → Parquet → schema card → catalog
                  ▼
  ┌───────────────────────── Agent loop (ReAct) ─────────────────────────┐
+ │  AI gateway: PII → pseudonyms out, real values back in ·             │
+ │              injection flags on tool output · token/$ caps           │
  │  LLM backend: OpenAI Responses API / any OpenAI-compatible chat API  │
  │  (OpenRouter, Ollama, vLLM)                                          │
  └──────┬──────────────┬───────────────┬──────────────────┬─────────────┘
@@ -212,8 +286,9 @@ Notes:
 Tests and evaluations:
 
 ```bash
-python tests/run_all.py                                  # 515 checks, no API key needed
+python tests/run_all.py                                  # 602 checks, no API key needed
 python -m evals.erisim --kosu-adi <name>                 # retrieval benchmark (local, free)
+python -m evals.gateway --kosu-adi <name>                # gateway detectors and leak scenario (free)
 python -m evals.kos --modeller hepsi --tekrar 3          # agent eval (paid API calls)
 python -m evals.rapor --kosu-adi <name>                  # score a stored run → EVAL.md
 ```
@@ -225,6 +300,7 @@ python -m evals.rapor --kosu-adi <name>                  # score a stored run �
 | `backend/agent/` | Agent loop, tools, prompts, LLM backends, structured findings |
 | `backend/ingest/` | Source adapters, Turkish normalization, profiling, catalog, sample data and documents |
 | `backend/rag/` | Chunking, Turkish BM25, embedders, Qdrant store, knowledge-base service |
+| `backend/gateway/` | PII detectors, pseudonym vault, injection detector, spending caps, the gate itself |
 | `backend/sandbox/` | Docker and local kernels, kernel manager |
 | `evals/` | Question sets, gold answers, runner, metrics, reports, stored results |
 | `frontend/` | React + Vite UI |
@@ -239,7 +315,9 @@ python -m evals.rapor --kosu-adi <name>                  # score a stored run �
 - [ ] RAG ablation over embedders and search modes, a larger question set,
       and RAGAS
 - [ ] Optimization (OR-Tools) and time-series tools
-- [ ] AI gateway: PII masking for KVKK and prompt-injection guardrails
+- [x] AI gateway: PII masking for KVKK, prompt-injection flagging, spending caps
+- [ ] Gateway follow-ups: non-numeric pseudonyms, name/address detection,
+      injection tests on weaker models
 - [ ] CI
 
 ## Language note

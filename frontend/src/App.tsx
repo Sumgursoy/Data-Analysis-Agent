@@ -9,7 +9,7 @@ import { ToolCallCard } from "./components/ToolCallCard";
 
 /** Akışta gösterilen tek bir öğe. */
 type MetinItem = {
-  kind: "user" | "status" | "thinking" | "message" | "error";
+  kind: "user" | "status" | "thinking" | "message" | "error" | "guvenlik" | "gizlilik";
   text: string;
 };
 type ToolItem = {
@@ -245,8 +245,30 @@ export default function App() {
         });
         break;
 
+      // AI Gateway: araç çıktısında gizli talimat şüphesi (içerik silinmedi).
+      case "guvenlik":
+        ekle({ kind: "guvenlik", text: String(e.text ?? "") });
+        break;
+
+      case "done": {
+        // Gateway özeti: bu oturumda kaç farklı kişisel veri dış modele
+        // gerçek haliyle değil takma adla gitti.
+        const g = e.gateway as
+          | { maskelenen?: Record<string, number>; maskelenen_toplam?: number }
+          | undefined;
+        if (g && g.maskelenen_toplam) {
+          const ayrinti = Object.entries(g.maskelenen ?? {})
+            .map(([tur, n]) => `${n} ${tur}`)
+            .join(", ");
+          ekle({
+            kind: "gizlilik",
+            text: `🔒 ${g.maskelenen_toplam} kişisel veri modele takma adla gönderildi (${ayrinti}).`,
+          });
+        }
+        break;
+      }
+
       case "dataset_ready":
-      case "done":
         break;
     }
   }
@@ -312,6 +334,10 @@ export default function App() {
                 return <div key={i} className="agent-mesaj">{it.text}</div>;
               case "error":
                 return <div key={i} className="hata-kutu">⚠ {it.text}</div>;
+              case "guvenlik":
+                return <div key={i} className="guvenlik-kutu">🛡 {it.text}</div>;
+              case "gizlilik":
+                return <div key={i} className="durum">{it.text}</div>;
               case "tool":
                 return (
                   <ToolCallCard

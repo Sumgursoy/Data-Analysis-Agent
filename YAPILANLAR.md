@@ -35,12 +35,17 @@
 
 | | |
 |---|---|
-| Backend + sandbox imajı | 42 Python dosyası, ~6.100 satır |
-| Testler | 9 dosya, ~1.350 satır |
-| Frontend | `frontend/src` altında 7 dosya, ~1.000 satır |
-| Otomatik kontrol | **184, hepsi geçiyor** (`python tests/run_all.py`) |
+| Backend + sandbox imajı | 55 Python dosyası, ~9.000 satır |
+| Eval | `evals/` altında 9 Python dosyası, ~2.650 satır |
+| Testler | 15 dosya, ~3.250 satır |
+| Frontend | `frontend/src` altında 7 dosya, ~1.150 satır |
+| Otomatik kontrol | **602, hepsi geçiyor** (`python tests/run_all.py`) |
 | Tamamlanan faz | 1, 2, 3, 4, 5, 6, 7 — **hepsi** |
+| Sonradan eklenenler | eval altyapısı ([EVAL.md](EVAL.md)) · RAG / `search_docs` · AI Gateway (`backend/gateway/`) — ayrıntı [README.md](README.md) |
 | Canlı doğrulama | Gerçek modelle uçtan uca çalıştırıldı, 4-5 adım / 8-21 sn |
+
+> Sayılar 2026-12-19 itibarıyla. Aşağıdaki faz bölümleri inşa sırasındaki
+> durumu anlatır (o günkü test sayısı 184 idi); bu tablo ve §12–13 günceldir.
 
 Çalışan uçtan uca akış:
 
@@ -432,7 +437,8 @@ backend/
   agent/
     llm.py             LLM soyutlaması — chat/responses, kota hatası ayrımı
     loop.py            ReAct döngüsü, bütçe, hata düzeltme, kurtarma
-    tools.py           7 tool şeması + handler'ları + dispatch (süre ölçümü)
+    tools.py           8 tool şeması + handler'ları + dispatch (süre ölçümü)
+    bulgular.py        finish'in yapılandırılmış bulgularının doğrulaması
     prompts.py         Sistem prompt'u (şema doğrula · aritmetiği koda yaptır · koşullu oran)
     events.py          SSE event tipleri (executable bayrağı, SQL gizleme)
     session.py         Çalışma bağlamı + trace.jsonl
@@ -460,6 +466,9 @@ backend/
     manager.py         Yaşam döngüsü, prewarm, SandboxUnavailable, Windows teşhisi
     protocol.py        JSON protokolü + sürüm kontrolü
 
+  rag/                 parcala · bm25 (Türkçe) · gomme · depo (Qdrant, hibrit) · servis
+  gateway/             pii · kasa (takma ad) · enjeksiyon · butce · kapi (LLM'e giden tek kapı)
+
   fetch/client.py      SSRF koruması, robots.txt, yönlendirme denetimi
   api/                 health · sessions · sources · chat (SSE) · artifacts · export
 
@@ -473,7 +482,9 @@ frontend/src/
   api.ts               fetch + SSE ayrıştırma (EventSource kullanılamadı)
   components/          DatasetPanel · ToolCallCard · NotebookPanel
 
-tests/                 run_all.py + 6 test + smoke_sandbox + test_grafik_bicim + veri/
+evals/                 soru seti, altın cevaplar, koşucu, metrikler, rapor, erişim ve gateway ölçümleri
+
+tests/                 run_all.py + 12 test + smoke_sandbox + test_grafik_bicim + veri/
 ```
 
 ---
@@ -488,12 +499,17 @@ python tests/run_all.py
 |---|---|---|
 | `test_normalize` | 32 | Türkçe sayı/tarih/kolon adı, `İ.lower()` tuzağı, bölünmüş sayı (#31) |
 | `test_ingest` | uçtan uca | Bozuk Excel, cp1254 CSV, tanınmayan dosya |
-| `test_agent` | 43 | Döngü, hata düzeltme, kernel restart, SSE, trace, büyük çıktı (#28), boşta kernel toplama (#33) |
+| `test_agent` | 79 | Döngü, hata düzeltme, kernel restart, SSE, trace, büyük çıktı (#28), boşta kernel toplama (#33) |
 | `test_sql` | 36 | SQL güvenliği, veritabanı ingest, DSN sızıntısı |
 | `test_web` | 29 | SSRF, robots, DOM haritası, tablo çıkarma |
 | `test_export_sources` | 26 | Örnek veri, notebook export, PDF, ZIP güvenliği |
 | `test_pdf_kalite` | 18 | PDF kalite kapısı (#29), başlık tespiti (#30), sayfa birleştirme (#32), metin kanalı |
-| **Toplam** | **184** | son çalıştırmada hepsi geçti |
+| `test_evals` | 94 | Eval metrikleri, altın cevaplar, koşucu, yön kilitleri |
+| `test_erisim_seti` | 136 | RAG belgeleri ve altın erişim seti |
+| `test_rag` | 38 | Parçalama, Türkçe BM25, Qdrant arama, yıl filtresi |
+| `test_search_docs` | 28 | `search_docs` aracı: görünürlük, kaynaklı çıktı, dizin parmak izi |
+| `test_gateway` | 86 | PII maskeleme ve geri açma, kırpılmış değer, enjeksiyon, bütçe, G eval kilitleri |
+| **Toplam** | **602** | 2026-12-19 çalıştırmasında hepsi geçti |
 
 Bu testler `SANDBOX_BACKEND=local` ile koşuyor, yani **Docker gerekmiyor** —
 hızlı geri bildirim için bilinçli tercih.

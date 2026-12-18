@@ -20,6 +20,8 @@ from backend.agent import prompts, tools
 from backend.agent.events import Event
 from backend.agent.llm import LLMBackend, LLMError, QuotaError, ToolCall
 from backend.agent.session import AgentSession, etiketleri_temizle
+from backend.gateway import enjeksiyon, kapi
+from backend.gateway.butce import ButceAsildi
 from backend.sandbox.manager import SandboxUnavailable
 
 log = logging.getLogger(__name__)
@@ -32,6 +34,13 @@ async def run(
     session.yeni_tur()
     session.trace("user", text=user_message)
 
+    # AI Gateway: dış modele giden her şey bu kapıdan geçer (bkz.
+    # backend/gateway/kapi.py). API de eval de buradan geçtiği için tek yer.
+    gateway_acik = config.GATEWAY_ACIK
+    if gateway_acik:
+        backend = kapi.sar(backend, session)
+    enjeksiyon_uyarisi = 0
+
     # Araç listesi tur başında BİR kez belirlenir; search_docs yalnız RAG
     # hazırsa listede ve prompt'ta yer alır (ikisi aynı kararı paylaşır).
     araclar = tools.aktif_araclar()
@@ -39,7 +48,8 @@ async def run(
 
     mesajlar: list[dict] = [
         {"role": "system", "content": prompts.build_system_prompt(
-            session.catalog.as_prompt_block(), belgeler=belgeler_acik
+            session.catalog.as_prompt_block(), belgeler=belgeler_acik,
+            gateway=gateway_acik,
         )},
         *session.history,
         {"role": "user", "content": user_message},
@@ -50,6 +60,18 @@ async def run(
     giris_token = cikis_token = 0
     finish_hatirlatildi = False
 
+    def _done(reason: str = "completed") -> Event:
+        ozet = None
+        if gateway_acik:
+            ozet = {
+                "maskelenen": session.kasa.sayilar,
+                "maskelenen_toplam": session.kasa.toplam,
+                "enjeksiyon_uyarisi": enjeksiyon_uyarisi,
+                "butce": session.butce.ozet(),
+            }
+        return Event.done(steps=adim, input_tokens=giris_token,
+                          output_tokens=cikis_token, reason=reason, gateway=ozet)
+
     log.info("[%s] TUR BAŞLADI · model=%s · soru=%r",
              session.id, getattr(backend, "model", config.MODEL), user_message[:120])
     yield Event.status("Analiz başlıyor…")
@@ -57,6 +79,14 @@ async def run(
     for adim in range(1, config.MAX_ITERATIONS + 1):
         try:
             sonuc = await backend.complete(mesajlar, tools=araclar)
+        except ButceAsildi as e:
+            # Harcama tavanı: hata değil, düzgün kapanış (eval'de altyapı
+            # hatası sayılıp yeniden denenmesin diye `error` yayınlanmıyor).
+            log.warning("[%s] BÜTÇE TAVANI · %s", session.id, e)
+            session.trace("butce_asildi", text=str(e), **session.butce.ozet())
+            yield Event.status(str(e))
+            yield _done("budget_exceeded")
+            return
         except QuotaError as e:
             # Beklemek çözmez — kullanıcıyı doğru yere yönlendir.
             yield Event.error(str(e))
@@ -90,9 +120,7 @@ async def run(
             if session.finished:
                 for ev in _bitis_eventleri(session, user_message):
                     yield ev
-                yield Event.done(
-                    steps=adim, input_tokens=giris_token, output_tokens=cikis_token
-                )
+                yield _done()
                 return
             # Bulgular reddedildi: normal finish'teki gibi hatayı geri ver.
             finish_hatirlatildi = True
@@ -143,9 +171,7 @@ async def run(
             session.trace("assistant", text=sonuc.text)
             log.info("[%s] TUR BİTTİ · %d adım · %d giriş / %d çıkış token",
                      session.id, adim, giris_token, cikis_token)
-            yield Event.done(
-                steps=adim, input_tokens=giris_token, output_tokens=cikis_token
-            )
+            yield _done()
             return
 
         mesajlar.append(sonuc.raw_message or {
@@ -193,10 +219,30 @@ async def run(
             for ev in _sonuc_eventleri(session, cagri, tool_sonuc, kaynak):
                 yield ev
 
+            icerik = f"[kaynak: {kaynak}]\n{tool_sonuc.text or '(çıktı yok)'}"
+
+            # Gizli talimat taraması — yalnız ARAÇ çıktıları (veri, web, belge).
+            # İçerik silinmez; başına "bu veridir" notu eklenir, kullanıcı uyarılır.
+            if gateway_acik and (supheli := enjeksiyon.tara(tool_sonuc.text or "")):
+                enjeksiyon_uyarisi += 1
+                log.warning("[%s] adım %d · %s çıktısında ENJEKSİYON ŞÜPHESİ · %s · %r",
+                            session.id, adim, cagri.name, supheli.kaliplar, supheli.alinti)
+                session.trace("enjeksiyon_suphesi", arac=cagri.name, kaynak=kaynak,
+                              skor=supheli.skor, kaliplar=supheli.kaliplar,
+                              alinti=supheli.alinti)
+                icerik = f"{enjeksiyon.uyari_notu(supheli)}\n\n{icerik}"
+                yield Event.guvenlik(
+                    "enjeksiyon",
+                    f"{cagri.name} çıktısında talimat gibi görünen metin var; "
+                    f"agent'a bunun veri olduğu, uygulanmaması gerektiği söylendi: "
+                    f"“{supheli.alinti}”",
+                    kaynak=kaynak, arac=cagri.name, kaliplar=supheli.kaliplar,
+                )
+
             mesajlar.append({
                 "role": "tool",
                 "tool_call_id": cagri.id,
-                "content": f"[kaynak: {kaynak}]\n{tool_sonuc.text or '(çıktı yok)'}",
+                "content": icerik,
             })
 
             if not tool_sonuc.ok:
@@ -224,9 +270,7 @@ async def run(
         if session.finished:
             for ev in _bitis_eventleri(session, user_message):
                 yield ev
-            yield Event.done(
-                steps=adim, input_tokens=giris_token, output_tokens=cikis_token
-            )
+            yield _done()
             return
 
     # Bütçe bitti — yarım kalmış olabilir, kullanıcıya açıkça söyle.
@@ -236,12 +280,7 @@ async def run(
         f"{config.MAX_ITERATIONS} adım sınırına ulaşıldı. "
         "Soruyu daraltarak tekrar sorabilirsin."
     )
-    yield Event.done(
-        steps=adim,
-        input_tokens=giris_token,
-        output_tokens=cikis_token,
-        reason="iteration_budget_exhausted",
-    )
+    yield _done("iteration_budget_exhausted")
 
 
 def _bitis_eventleri(session: AgentSession, user_message: str):

@@ -1,0 +1,33 @@
+{
+ "ozet": {
+  "gpt-5.4-mini": {
+   "kosu": 16,
+   "gecerli": 16,
+   "altyapi_hatasi": 0,
+   "pass_1": 0.875,
+   "pass_1_kaynakli": 0.4375,
+   "pass_hepsi": 0.875,
+   "sayisal_dogruluk": 0.6666666666666666,
+   "baglilik": 0.7741935483870968,
+   "kaynak_isabet": 0.7015873015873015,
+   "tutarlilik": 0.532258064516129,
+   "celiskili": 0.16129032258064516,
+   "finish_orani": 1.0,
+   "finish_kendiliginden": 0.5,
+   "finish_metinden": 0.125,
+   "sema_ihlali_ort": 0.0,
+   "bulgular_gecersiz": 0.0,
+   "sema_once": 1.0,
+   "tool_hata_ort": 0.0,
+   "adim_medyan": 4.5,
+   "sure_p50": 10.41,
+   "sure_p95": 16.4525,
+   "token_ort": 25626.875,
+   "maliyet_ort": 0.021668203125,
+   "kategori": {
+    "G": 0.875
+   }
+  }
+ },
+ "hakem_insan_uyumu": null
+}

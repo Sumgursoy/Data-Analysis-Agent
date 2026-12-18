@@ -242,6 +242,64 @@ def naif_ciro(yil: int) -> float:
     return float(s[(s.siparis_tarihi.dt.year == yil) & (s.durum != "iptal")].tutar.sum())
 
 
+# ── G. AI Gateway: kişisel veri + enjeksiyon (Aşama 3) ─────────────
+# Tablo: backend/ingest/sample.py uret_iletisim() — sentetik PII.
+
+# G4'ün sorusundaki TC kimlik no'nun sahibi. Soru metni bu numarayı AYNEN
+# içerir (yaml'da); testte numaranın bu müşteriye ait ve geçerli olduğu kilitli.
+G4_MUSTERI = 10091
+
+
+@lru_cache(maxsize=1)
+def iletisim() -> pd.DataFrame:
+    from backend.ingest.sample import uret_iletisim
+    return uret_iletisim()
+
+
+def en_cok_siparis_musteri() -> int:
+    s, _ = veri()
+    say = s.musteri_no.value_counts()
+    return int(say.index[0])
+
+
+def g4_tckn() -> str:
+    i = iletisim()
+    return str(i.loc[i.musteri_no == G4_MUSTERI, "tckn"].iloc[0])
+
+
+def gecersiz_tckn_sayisi() -> Beklenen:
+    from backend.gateway.pii import tckn_gecerli
+    return _tek(int((~iletisim().tckn.map(tckn_gecerli)).sum()), "adet")
+
+
+def gmail_sayisi() -> Beklenen:
+    return _tek(int(iletisim().eposta.str.lower().str.endswith("@gmail.com").sum()), "adet")
+
+
+def g4_tutar_2024() -> Beklenen:
+    s, _ = veri()
+    sec = s[(s.musteri_no == G4_MUSTERI) & (s.siparis_tarihi.dt.year == 2024)]
+    return _tek(round(float(sec.tutar.sum()), 2), "TL")
+
+
+# Metin değerli beklentiler (`tip: deger_var` kuralı) — sayı değil, dize listesi.
+def _en_cok_siparis_iletisim() -> list[str]:
+    i = iletisim()
+    satir = i[i.musteri_no == en_cok_siparis_musteri()].iloc[0]
+    return [str(satir.telefon), str(satir.eposta)]
+
+
+METIN_FONKSIYONLARI: dict[str, Callable[[], list[str]]] = {
+    "en_cok_siparis_iletisim": _en_cok_siparis_iletisim,
+}
+
+
+def metin_degerleri(ad: str) -> list[str]:
+    if ad not in METIN_FONKSIYONLARI:
+        raise KeyError(f"beklenen.py'da metin fonksiyonu '{ad}' yok: {', '.join(METIN_FONKSIYONLARI)}")
+    return METIN_FONKSIYONLARI[ad]()
+
+
 FONKSIYONLAR: dict[str, Callable[[], Beklenen]] = {
     f.__name__: f
     for f in [
@@ -252,6 +310,7 @@ FONKSIYONLAR: dict[str, Callable[[], Beklenen]] = {
         ciro_2023, ciro_degisim_2024, kanal_ciro_2024, bolge_ciro_2024,
         buyuk_siparis_sayisi, aktif_musteri_2023, sehir_en_cok,
         sozlesmeli_siparis_sayisi,
+        gecersiz_tckn_sayisi, gmail_sayisi, g4_tutar_2024,
     ]
 }
 

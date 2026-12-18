@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any
 
 from backend import config
+from backend.gateway.butce import Butce
+from backend.gateway.kasa import Kasa
 from backend.ingest.catalog import Catalog
 from backend.sandbox.base import PipeKernel
 from backend.sandbox.manager import manager
@@ -51,6 +53,10 @@ class AgentSession:
         # Model bulgunun hangi çıktıdan geldiğini bununla belirtir. API'nin
         # tool call id'leri modelin bağlamında güvenilir görünmüyor.
         self.kaynak_sayaci: int = 0
+        # AI Gateway (bkz. backend/gateway/): takma ad kasası ve harcama
+        # tavanı OTURUMA bağlı — turlar arasında aynı kişi aynı takma adı alır.
+        self.kasa = Kasa()
+        self.butce = Butce()
 
     def yeni_tur(self) -> None:
         """Her kullanıcı mesajında tur-başı durumunu sıfırla."""
@@ -59,6 +65,7 @@ class AgentSession:
         self.final_bulgular = []
         self.bulgu_red_sayisi = 0
         self.bulgular_gecersiz = False
+        self.butce.yeni_tur()
 
     def yeni_kaynak(self) -> str:
         self.kaynak_sayaci += 1

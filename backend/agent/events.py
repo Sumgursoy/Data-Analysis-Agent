@@ -114,14 +114,25 @@ class Event:
         return Event("error", {"text": text, "fatal": fatal})
 
     @staticmethod
+    def guvenlik(tur: str, ayrinti: str, *, kaynak: str = "", arac: str = "",
+                 kaliplar: list[str] | None = None) -> Event:
+        """Gateway uyarısı — örn. araç çıktısında gizli talimat şüphesi.
+
+        İçerik silinmedi; kullanıcı neyin işaretlendiğini görsün (şeffaflık).
+        """
+        return Event("guvenlik", {"tur": tur, "text": ayrinti, "kaynak": kaynak,
+                                  "name": arac, "kaliplar": kaliplar or []})
+
+    @staticmethod
     def done(
-        *, steps: int, input_tokens: int, output_tokens: int, reason: str = "completed"
+        *, steps: int, input_tokens: int, output_tokens: int, reason: str = "completed",
+        gateway: dict[str, Any] | None = None,
     ) -> Event:
-        return Event(
-            "done",
-            {
-                "steps": steps,
-                "reason": reason,
-                "usage": {"input": input_tokens, "output": output_tokens},
-            },
-        )
+        veri: dict[str, Any] = {
+            "steps": steps,
+            "reason": reason,
+            "usage": {"input": input_tokens, "output": output_tokens},
+        }
+        if gateway is not None:
+            veri["gateway"] = gateway
+        return Event("done", veri)

@@ -64,14 +64,21 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 
 # Model fiyatları — 1 MİLYON token başına USD: (giriş, çıkış).
 #
-# BİLEREK BOŞ BAŞLIYOR: fiyatlar sağlayıcının fiyat sayfasından elle
-# girilmeli, tahmin edilmemeli. Burada olmayan modelin maliyeti
-# "bilinmiyor" (None) olarak raporlanır — yanlış bir sayıdan iyidir.
-# Eval'in evals/modeller.yaml dosyası da model başına fiyat verebilir;
-# orada verilen değer buradakini ezer.
+# Fiyatlar TAHMİN EDİLMEZ: sağlayıcının listesinden, tarihiyle girilir.
+# Burada olmayan modelin maliyeti "bilinmiyor" (None) olarak raporlanır —
+# yanlış bir sayıdan iyidir. Eval'in evals/modeller.yaml dosyası da model
+# başına fiyat verir; orada verilen değer buradakini ezer.
 #
-# Örnek: MODEL_FIYATLARI = {"gpt-5.4-mini": (0.25, 2.00)}
-MODEL_FIYATLARI: dict[str, tuple[float, float]] = {}
+# Kaynak: evals/modeller.yaml ile AYNI liste — OpenRouter model listesi
+# (GET /api/v1/models), 2026-12-07. Gateway'in USD tavanı (BUTCE_TUR_USD)
+# için uygulamaya kopyalandı (Aşama 3). Önbellek indirimi yok → üst sınır.
+# Fiyat değişirse iki yeri ve tarihi birlikte güncelle.
+MODEL_FIYATLARI: dict[str, tuple[float, float]] = {
+    "gpt-5.4-mini": (0.75, 4.50),
+    "gpt-5.6-luna": (0.20, 1.20),
+    "gpt-5.6-terra": (2.00, 12.00),
+    "openai/gpt-oss-120b": (0.09, 0.36),
+}
 
 
 def maliyet_usd(
@@ -112,6 +119,22 @@ MAX_TOOL_OUTPUT_CHARS = 4000
 # Ekran kalabalığı sorun olduğu için varsayılan kapalı; sunumda
 # .env'e SHOW_SQL_IN_CHAT=true yazıp geri aç.
 SHOW_SQL_IN_CHAT = _flag("SHOW_SQL_IN_CHAT", False)
+
+# ─────────────────────────────────────────────────────────────────
+#  AI Gateway (Aşama 3) — bkz. backend/gateway/
+# ─────────────────────────────────────────────────────────────────
+
+# Açıkken: modele giden her mesajda kişisel veri (TCKN, IBAN, kart,
+# telefon, e-posta) takma adla maskelenir, dönüşte açılır; araç
+# çıktılarında gizli talimat aranır; harcama tavanı uygulanır.
+# GATEWAY_ACIK=0 → katman tamamen devre dışı (ablasyon / eski eval'lerle kıyas).
+GATEWAY_ACIK = os.getenv("GATEWAY_ACIK", "1") != "0"
+
+# Tavanlar. 0 → o tavan kapalı. Varsayılanlar normal analizi kesmeyecek
+# kadar geniş: eval'de bir soru ~20 bin token / ~0,02 $ (2026-12-18 R5 koşusu).
+BUTCE_TUR_TOKEN = int(os.getenv("BUTCE_TUR_TOKEN", "600000"))
+BUTCE_OTURUM_TOKEN = int(os.getenv("BUTCE_OTURUM_TOKEN", "3000000"))
+BUTCE_TUR_USD = float(os.getenv("BUTCE_TUR_USD", "1.0"))
 
 # ─────────────────────────────────────────────────────────────────
 #  Sandbox
