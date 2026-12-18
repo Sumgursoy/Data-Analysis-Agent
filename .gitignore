@@ -31,6 +31,9 @@ Thumbs.db
 # Log dosyaları
 backend/storage/*.log*
 
+# RAG dizini (Qdrant gömülü mod) — belgelerden otomatik yeniden kurulur
+backend/storage/rag/
+
 # Build çıktısı
 frontend/*.tsbuildinfo
 

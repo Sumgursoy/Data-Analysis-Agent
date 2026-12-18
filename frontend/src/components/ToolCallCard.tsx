@@ -14,6 +14,7 @@ const SIMGE: Record<string, string> = {
   get_schema: "📋",
   list_datasets: "📚",
   add_dataset: "💾",
+  search_docs: "📖",
   finish: "✅",
 };
 

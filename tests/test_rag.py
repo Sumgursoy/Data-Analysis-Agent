@@ -69,12 +69,13 @@ def test_parcalama():
     print("\n=== Parçalama ===")
     md = "# Başlık\nGiriş cümlesi.\n\n## A (2023)\nGeçerlilik: 2023 yılı.\nBir.\nİki.\n\n## B\nÜç.\n"
     b = parcala(md, "x.md", "bolum")
-    kontrol("bölüm: giriş + 2 bölüm = 3 parça", len(b) == 3, str([p.bolum for p in b]))
-    kontrol("başlık öneki eklendi", b[1].metin.startswith("Başlık > A (2023)\n"))
-    kontrol("bölüme geçerlilik yazıldı", (b[1].gecerlilik_bas, b[1].gecerlilik_bit) == (2023, 2023))
-    kontrol("geçerliliksiz bölüm → None", b[2].gecerlilik_bas is None and b[2].gecerlilik_bit is None)
+    kontrol("bölüm: giriş atlanır, 2 bölüm = 2 parça", len(b) == 2 and all(p.bolum for p in b),
+            str([p.bolum for p in b]))
+    kontrol("başlık öneki eklendi", b[0].metin.startswith("Başlık > A (2023)\n"))
+    kontrol("bölüme geçerlilik yazıldı", (b[0].gecerlilik_bas, b[0].gecerlilik_bit) == (2023, 2023))
+    kontrol("geçerliliksiz bölüm → None", b[1].gecerlilik_bas is None and b[1].gecerlilik_bit is None)
     c = parcala(md, "x.md", "cumle")
-    kontrol("cümle: Geçerlilik satırı ayrı parça değil", len(c) == 4 and
+    kontrol("cümle: Geçerlilik satırı ayrı parça değil", len(c) == 3 and
             not any(p.govde.startswith("Geçerlilik") for p in c), str([p.govde for p in c]))
     kontrol("cümle parçası da geçerliliği taşır",
             [p.gecerlilik_bas for p in c if p.bolum == "A (2023)"] == [2023, 2023])
@@ -150,7 +151,7 @@ def test_depo():
         kontrol("yıl 2025: 2023 tanımı elenir, açık uçlu 2024 kalır",
                 "Ciro tanımı (2023)" not in b25 and "Ciro tanımı (2024 ve sonrası)" in b25)
         kontrol("yıl filtresi etiketsiz bölümleri elemez", "KDV" in b23 and "KDV" in b25)
-        # Bölüm ADI değil parça SAYISI: iki belgenin de adsız giriş bölümü var.
+        # Bölüm ADI değil parça SAYISI.
         hepsi = depo.ara(ad, "ciro tanımı", g, k=50, yontem="dense")
         kontrol("yıl yok: hepsi gelir", len(hepsi) == len(parcalar) and len(bhep) <= len(parcalar),
                 f"{len(hepsi)} / {len(parcalar)}")

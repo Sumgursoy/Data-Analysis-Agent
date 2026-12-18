@@ -7,11 +7,13 @@ MCP yok; bir sözlük ve düz fonksiyon çağrısı.
 Handler imzası her zaman `(session, **args)`. Session ilk parametre
 olduğu için hangi kernel'a, hangi kataloğa gidileceği belirsiz kalmaz.
 
-Faz 3 kapsamı 5 tool. `run_sql` Faz 4'te, `fetch_url` Faz 5'te eklenecek.
+8 tool. `search_docs` (RAG) isteğe bağlıdır: paketleri kurulu değilse ya da
+RAG_ACIK=0 ise modele HİÇ gösterilmez (bkz. aktif_araclar).
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from dataclasses import dataclass, field
@@ -166,6 +168,38 @@ TOOLS: list[dict] = [
                     "note": {"type": "string", "description": "Bu tablo nedir, nasıl üretildi"},
                 },
                 "required": ["filename", "name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_docs",
+            "description": (
+                "Şirket belgelerinde (veri sözlüğü, iş kuralları) arama yapar ve "
+                "en alakalı parçaları kaynağıyla döner. Bir metriğin TANIMI "
+                "(ciro, aktif müşteri, büyük sipariş…), bir kolonun ANLAMI ya da "
+                "KDV, iade, sipariş durumu gibi bir HESAPLAMA KURALI söz konusuysa "
+                "hesaplamadan önce çağır. Tanım yıla göre değişebilir: soru belli "
+                "bir yıl içinse `yil` ver."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "Ne aranıyor, Türkçe doğal dille: 'ciro nasıl hesaplanır'",
+                    },
+                    "yil": {
+                        "type": "integer",
+                        "description": "Sadece bu yıl için geçerli kuralları getir (isteğe bağlı)",
+                    },
+                    "k": {
+                        "type": "integer",
+                        "description": "Kaç parça dönsün (varsayılan 4, en çok 8)",
+                    },
+                },
+                "required": ["query"],
             },
         },
     },
@@ -426,6 +460,31 @@ async def handle_add_dataset(
     )
 
 
+async def handle_search_docs(
+    session: AgentSession, query: str = "", yil: Any = None, k: Any = None
+) -> ToolResult:
+    from backend.rag import servis
+
+    if not query.strip():
+        return ToolResult(text="Boş sorgu.", ok=False, error_type="EmptyQuery")
+    hazir, neden = servis.hazir_mi()
+    if not hazir:
+        return ToolResult(text=f"Belge araması kullanılamıyor: {neden}", ok=False,
+                          error_type="RagKapali")
+    try:
+        yil = int(yil) if yil not in (None, "") else None
+        k = max(1, min(int(k), 8)) if k not in (None, "") else config.RAG_K
+    except (TypeError, ValueError):
+        return ToolResult(text="`yil` ve `k` tam sayı olmalı.", ok=False,
+                          error_type="BadArguments")
+
+    # Model/Qdrant çağrıları bloklayıcı (CPU'da embedding) — olay döngüsünü kilitlemesin.
+    sonuclar = await asyncio.to_thread(servis.banka().ara, query.strip(), k, yil)
+    session.trace("search_docs", query=query.strip(), yil=yil,
+                  sonuclar=[f"{s.belge} › {s.bolum}" for s in sonuclar])
+    return ToolResult(text=servis.bicimle(sonuclar, query.strip(), yil))
+
+
 async def handle_finish(
     session: AgentSession, summary: str = "", bulgular: Any = None
 ) -> ToolResult:
@@ -460,8 +519,19 @@ HANDLERS = {
     "run_python": handle_run_python,
     "fetch_url": handle_fetch_url,
     "add_dataset": handle_add_dataset,
+    "search_docs": handle_search_docs,
     "finish": handle_finish,
 }
+
+
+def aktif_araclar() -> list[dict]:
+    """Modele gösterilecek araçlar. search_docs yalnız RAG hazırsa görünür:
+    hazır olmayan aracı göstermek modeli boşa çağrıya iter."""
+    from backend.rag import servis
+
+    if servis.hazir_mi()[0]:
+        return TOOLS
+    return [t for t in TOOLS if t["function"]["name"] != "search_docs"]
 
 
 async def dispatch(session: AgentSession, name: str, args: dict) -> ToolResult:

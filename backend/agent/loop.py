@@ -32,9 +32,14 @@ async def run(
     session.yeni_tur()
     session.trace("user", text=user_message)
 
+    # Araç listesi tur başında BİR kez belirlenir; search_docs yalnız RAG
+    # hazırsa listede ve prompt'ta yer alır (ikisi aynı kararı paylaşır).
+    araclar = tools.aktif_araclar()
+    belgeler_acik = any(t["function"]["name"] == "search_docs" for t in araclar)
+
     mesajlar: list[dict] = [
         {"role": "system", "content": prompts.build_system_prompt(
-            session.catalog.as_prompt_block()
+            session.catalog.as_prompt_block(), belgeler=belgeler_acik
         )},
         *session.history,
         {"role": "user", "content": user_message},
@@ -51,7 +56,7 @@ async def run(
 
     for adim in range(1, config.MAX_ITERATIONS + 1):
         try:
-            sonuc = await backend.complete(mesajlar, tools=tools.TOOLS)
+            sonuc = await backend.complete(mesajlar, tools=araclar)
         except QuotaError as e:
             # Beklemek çözmez — kullanıcıyı doğru yere yönlendir.
             yield Event.error(str(e))

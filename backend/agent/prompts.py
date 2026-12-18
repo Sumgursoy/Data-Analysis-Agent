@@ -176,14 +176,47 @@ Emin olmadığın bir varsayım yaptıysan açıkça söyle.
 """
 
 
-def build_system_prompt(catalog_block: str) -> str:
-    """Sistem prompt'u + katalog özeti.
+# search_docs açıkken eklenir (R4). R3 ölçümü: arama skoru "cevap yok"u
+# ayırmıyor (alakasız soru 0,574 > gerçek isabet 0,511) → "bulamadım"
+# kararını model METNİ okuyarak vermeli.
+# R4 denemesi (gpt-5.4-mini, 2026-12-17): tek "ciro tanımı" aramasıyla KDV
+# kuralı gelmedi → ciro KDV dahil verildi; kargo sorusunda "kural yok"
+# deyip yine de "dahil değil" hükmü verdi → "ayrı ara" ve "yokluktan hüküm
+# çıkarma" maddeleri. Bilerek GENEL yazıldı (KDV/kargo adı geçmez) ki
+# sınava kopya olmasın.
+BELGELER = """\
+# Şirket belgeleri — `search_docs`
+
+Şirketin veri sözlüğü ve iş kuralı belgeleri var. Kolonların anlamı ve \
+metriklerin şirket içi tanımı verinin kendisinde YAZMAZ, bu belgelerdedir.
+
+- Bir metriğin TANIMINA (ciro, aktif müşteri, büyük sipariş…), bir kolonun \
+ANLAMINA ya da KDV, iade, sipariş durumu gibi bir HESAPLAMA KURALINA dayanan \
+soruda hesaplamadan ÖNCE `search_docs` çağır. Tanımı kendi varsayımınla kurma.
+- Bir hesap birden çok kurala bağlı olabilir: hangi kayıtlar sayılır, hangi \
+tutar kullanılır, vergi ve iade nasıl düzeltilir. Tek aramaya güvenme — \
+her yön için ayrı ara, bulduğun bütün kuralları birlikte uygula.
+- Tanım yıla göre değişebilir. Soru belli bir yıl içinse `yil` ver; iki yılı \
+kıyaslıyorsan her yılın kuralını AYRI ara ve her yıla kendi kuralını uygula.
+- Gelen parçaları OKU. Sorunun cevabı parçalarda yoksa belgede böyle bir \
+kural yoktur: bunu açıkça söyle ("belgelerde bu konuda kural bulamadım") ve \
+parçada yazmayan bir kuralı belgeye atfetme. Kuralın YOKLUĞUNDAN hüküm \
+çıkarma: "belgede yok, o hâlde dahil değil" deme; cevabın belgelerde \
+bulunmadığını söyle ve kime/nereye sorulabileceğini öner.
+- Raporda uyguladığın kuralı kaynağıyla belirt: \
+"(is_kurallari.md › Ciro tanımı (2024 ve sonrası))".
+"""
+
+
+def build_system_prompt(catalog_block: str, belgeler: bool = False) -> str:
+    """Sistem prompt'u + (varsa) belge kuralları + katalog özeti.
 
     Katalogta SADECE isim ve tek satır özet var; detaylı şema kartı
     `get_schema` ile isteniyor. 20 tablolu bir veritabanında tüm şemayı
     prompt'a basmak hem pahalı hem model dağıtıcı.
     """
-    return f"{SISTEM}\n\n# Mevcut veri\n\n{catalog_block}\n"
+    ek = f"\n\n{BELGELER}" if belgeler else ""
+    return f"{SISTEM}{ek}\n\n# Mevcut veri\n\n{catalog_block}\n"
 
 
 # Model cevabı finish'siz, düz metinle verdiğinde bir kez gönderilir

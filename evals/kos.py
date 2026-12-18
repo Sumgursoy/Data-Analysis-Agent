@@ -35,6 +35,9 @@ EVAL_DIR = Path(__file__).resolve().parent
 # backend/config modül yüklenirken STORAGE_DIR'i okuyor — import'tan ÖNCE
 # ayarlanmalı. Eval session'ları uygulamanın kendi session'larına karışmasın.
 os.environ.setdefault("STORAGE_DIR", str(EVAL_DIR / ".storage"))
+# Mevcut A–D ölçümleri search_docs YOKKEN yapıldı; varsayılan belgesiz kalsın
+# ki eski sonuçlarla kıyas bozulmasın. Belgeli koşu: RAG_ACIK=1 (R5).
+os.environ.setdefault("RAG_ACIK", "0")
 sys.path.insert(0, str(KOK))
 
 import yaml  # noqa: E402

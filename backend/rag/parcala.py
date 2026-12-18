@@ -77,6 +77,12 @@ def parcala(md: str, belge: str, strateji: str = "bolum", baslangic_id: int = 0)
     belge_basligi, bolumler = _bolumler(md)
     parcalar: list[Parca] = []
     for bolum, satirlar in bolumler:
+        # Başlıksız giriş ("Bu belge … açıklar") kural taşımaz, yalnız yönlendirir.
+        # ÖLÇÜLDÜ (R4 denemesi, 2026-12-17): "ciro tanımı" aramasında iki belgenin
+        # girişi 3. ve 4. sıraya yerleşti, KDV kuralı 6.'ya itildi; k=4 ile ajan
+        # KDV'yi görmedi ve ciroyu KDV dahil verdi. R3 ölçümü girişlerle yapılmıştı.
+        if not bolum:
+            continue
         bas = bit = None
         for s in satirlar:
             if s.lower().startswith("geçerlilik:"):
