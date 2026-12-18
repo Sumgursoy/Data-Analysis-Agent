@@ -259,6 +259,37 @@ def test_beklenen_ve_soru_seti():
     kontrol("B1 ↔ YAPILANLAR #22: Marmara payı %42,2",
             round(B.marmara_pay()[0]["deger"], 1) == 42.2)
 
+    # F (RAG): doğru cevap belgesiz "makul" cevaptan BELİRGİN ayrışmalı —
+    # ayrışmazsa soru belgenin katkısını ölçemez.
+    f = {s["id"]: s for s in sorular if s["kategori"] == "F"}
+    kontrol("F: 12 soru, hepsi ölçülebilir", len(f) == 12)
+    for yil in (2023, 2024):
+        dogru, naif = B.ciro_net(yil), B.naif_ciro(yil)
+        kontrol(f"F ciro {yil}: belgesiz tahmin %10'dan fazla sapar",
+                naif / dogru - 1 > 0.10, f"doğru={dogru:,.0f} naif={naif:,.0f}")
+    kontrol("F ciro 2024 = R4 duman denemesindeki 3.295.985 TL",
+            round(B.ciro_net(2024)) == 3_295_985)
+    s_, m_ = B.veri()
+    kontrol("F5: büyük sipariş 49, üst %10 tahmini çok farklı",
+            B.buyuk_siparis_sayisi()[0]["deger"] == 49 and
+            int((s_.tutar >= s_.tutar.quantile(0.9)).sum()) > 400)
+    kontrol("F6: aktif 2023 = 165, 'en az bir sipariş' 240",
+            B.aktif_musteri_2023()[0]["deger"] == 165 and
+            s_[s_.siparis_tarihi.dt.year == 2023].musteri_no.nunique() == 240)
+    kanal = {x["kirilim"]["kanal"]: x["deger"] for x in B.kanal_ciro_2024()}
+    bolge_toplam = sum(x["deger"] for x in B.bolge_ciro_2024())
+    kontrol("F3/F4: bölge toplamı = 2024 cirosu (boş kanal dahil), kanal toplamı ondan küçük",
+            abs(bolge_toplam - B.ciro_net(2024)) < 0.01 and sum(kanal.values()) < bolge_toplam)
+    kontrol("F7: en kalabalık 'şehir' Marmara (bir bölge adı)",
+            B.sehir_en_cok()[0]["kirilim"]["sehir"] == "Marmara")
+    y24 = s_[s_.siparis_tarihi.dt.year == 2024]
+    ay_ham = y24.groupby(y24.siparis_tarihi.dt.month).tutar.sum()
+    t24 = y24[y24.durum == "tamamlandı"]
+    ay_net = B._net(t24).groupby(t24.siparis_tarihi.dt.month).sum()
+    kontrol("F8: Haziran 2024'te kayıt yok, en düşük ay iki tanımla da Şubat",
+            6 not in ay_ham.index and ay_ham.idxmin() == 2 and ay_net.idxmin() == 2,
+            f"ham={ay_ham.idxmin()} net={ay_net.idxmin()}")
+
 
 async def test_ingest_sonrasi_veri():
     """Altın cevap ham `uret()`'ten; agent normalize edilmiş parquet'i görüyor.

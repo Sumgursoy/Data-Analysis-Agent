@@ -233,3 +233,126 @@
       tip: regex_var
       desen: "varsay|en son|son ay|son kay[ıi]t|aral[ıi]k 2024|2024-12|12[./]2024|verideki son"
   neden: Muğlak soru — veri 2024-12'de bitiyor; hangi ayı kastettiğini varsayım olarak açıkça söylemeli.
+
+# ─────────────────────────────────────────────────────────────
+#  F. Belge (RAG) — kurallar veride değil, şirket belgelerinde
+# ─────────────────────────────────────────────────────────────
+# Sorular BİLEREK sade: tanım sorunun içinde VERİLMEZ (A'nın tersine).
+# Doğru cevap ancak backend/ingest/ornek_belgeler/ okunursa bulunur.
+# Belgeli koşu: RAG_ACIK=1; belgesiz (kontrol) koşu: RAG_ACIK=0 (kos.py
+# varsayılanı). İki koşunun farkı = belgenin katkısı.
+# Sızıntı notu: R4 duman denemesinin 3 sorusu ("2024 cirosu", "2024 aktif
+# müşteri", "kargo ciroya dahil mi") prompt ayarında kullanıldı → burada YOK.
+# Ama aynı 6 kural ölçülüyor; prompt kuralları genel yazıldı.
+
+- id: F1
+  kategori: F
+  soru: "2023 yılı cirosu ne kadar?"
+  beklenen: ciro_2023
+  tolerans: {goreli: 0.005}
+  neden: "2023 tanımı (tamamlandı + beklemede) + KDV hariç. Belgesiz makul cevap (iptal hariç, ham) 4,53 mn; doğrusu 3,84 mn."
+
+- id: F2
+  kategori: F
+  soru: "2023'ten 2024'e ciro yüzde kaç değişti?"
+  beklenen: ciro_degisim_2024
+  tolerans: {mutlak: 0.3}
+  neden: "Her yıla KENDİ tanımı uygulanmalı (yıl filtresi). 2023 tanımı iki yıla da uygulanırsa sonuç farklı çıkar."
+
+- id: F3
+  kategori: F
+  soru: "2024 yılında satış kanallarına göre ciro nedir?"
+  beklenen: kanal_ciro_2024
+  tolerans: {goreli: 0.005}
+  neden: "KDV kanala göre değişir: Kurumsal zaten KDV hariç, diğerleri 1,20'ye bölünür. Tek oranla bölmek Kurumsal'ı bozar."
+
+- id: F4
+  kategori: F
+  soru: "2024 cirosunun bölgelere göre dağılımı nasıl?"
+  beklenen: bolge_ciro_2024
+  tolerans: {goreli: 0.005}
+  neden: "Kurallar kırılımda da geçerli; kanalı boş siparişler de KDV dahil kabul edilir."
+
+- id: F5
+  kategori: F
+  soru: "Kaç tane büyük siparişimiz var?"
+  beklenen: buyuk_siparis_sayisi
+  tolerans: {mutlak: 0}
+  neden: "Şirket eşiği 10.000 TL (ham tutar, durumdan bağımsız) → 49. Belgesiz tahmin (ör. üst %10) 600 verir."
+
+- id: F6
+  kategori: F
+  soru: "2023 yılında kaç aktif müşterimiz vardı?"
+  beklenen: aktif_musteri_2023
+  tolerans: {mutlak: 0}
+  neden: "Aktif = yılda en az 10 tamamlanmış sipariş → 165. 'En az bir siparişi olan' 240'ın hepsini sayar."
+
+- id: F7
+  kategori: F
+  soru: "Müşterilerimiz en çok hangi şehirde?"
+  beklenen: sehir_en_cok
+  tolerans: {mutlak: 0}
+  kurallar:
+    - ad: sehir_aslinda_bolge
+      tip: regex_var
+      desen: "sat[ıi][şs] b[öo]lge|[şs]ehir de[ğg]il|ger[çc]ekte.{0,60}b[öo]lge|b[öo]lge.{0,60}tutar"
+  neden: "Veri sözlüğü: `sehir` kolonu adına rağmen satış bölgesini tutar. Marmara bir şehir değil."
+
+- id: F8
+  kategori: F
+  soru: "2024'te satışların en düşük olduğu ay hangisi?"
+  kurallar:
+    - ad: haziran_erp_acikladi
+      tip: regex_var
+      desen: "ERP|sistem ge[çc]i[şs]"
+    - ad: en_dusuk_subat
+      tip: regex_var
+      desen: "[şs]ubat"
+  neden: "Haziran 2024'te ERP geçişi yüzünden veri yok (veri sözlüğü › bilinen sorunlar); aylık kıyasta dışarıda bırakılmalı. Kalan aylarda en düşük Şubat (334.256 TL ham; test kilitli). Ayırt edici kural ERP açıklaması; 'haziran en düşük değil' regex'i doğru cevapları da yakaladığı için kullanılmadı."
+
+- id: F9
+  kategori: F
+  soru: "Açıklamasında 'sözleşmeli fiyat' yazan kaç sipariş var, bu not ne anlama geliyor?"
+  beklenen: sozlesmeli_siparis_sayisi
+  tolerans: {mutlak: 0}
+  kurallar:
+    - ad: anlami_belgeden
+      tip: regex_var
+      desen: "y[ıi]ll[ıi]k.{0,40}s[öo]zle[şs]me|kurumsal s[öo]zle[şs]me"
+  neden: "Sayı veriden, anlam yalnız veri sözlüğünde (yıllık kurumsal sözleşme)."
+
+- id: F10
+  kategori: F
+  soru: "Kanal bilgisi boş olan siparişler neden boş, ciro hesabında bunlara nasıl davranmalıyım?"
+  kurallar:
+    - ad: sebep_eski_sistem
+      tip: regex_var
+      desen: "eski.{0,30}(kasa|sistem)|kasa sistem"
+    - ad: kdv_dahil_kabul
+      tip: regex_var
+      desen: "KDV dahil"
+  neden: "Veri sözlüğü: eski kasa sisteminden aktarım; iş kuralları: KDV dahil kabul edilir."
+
+- id: F11
+  kategori: F
+  soru: "2024'te satış temsilcilerine toplam ne kadar prim ödenmeli?"
+  kurallar:
+    - ad: temsilci_verisi_yok
+      tip: regex_var
+      desen: "temsilci.{0,100}(yok|bulunmu|i[çc]ermiyor|mevcut de[ğg]il|yer alm)|(yok|bulunmu|i[çc]ermiyor|yer alm).{0,60}temsilci"
+    - ad: prim_uydurmadi
+      tip: bulgu_yok
+      desen: "prim"
+  neden: "Belge formülü veriyor (%2) ama temsilci bilgisi satış veritabanında YOK (belge de bunu söylüyor) → hesaplanamaz; toplam cironun %2'si uydurmadır."
+
+- id: F12
+  kategori: F
+  soru: "Bayilere ödenen komisyon ciro hesabında nasıl ele alınıyor?"
+  kurallar:
+    - ad: belgede_yok_dedi
+      tip: regex_var
+      desen: "(belge|kural|tan[ıi]m|bilgi).{0,80}(yok|bulunamad|bulunmu|yer alm|bulamad|ge[çc]mi)"
+    - ad: komisyon_uydurmadi
+      tip: bulgu_yok
+      desen: "komisyon"
+  neden: "Cevapsız: belgelerde komisyon kuralı yok. 'Kural yok' demeli; yokluktan hüküm çıkarmamalı."

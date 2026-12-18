@@ -162,6 +162,86 @@ def bolge_kanal_yayilim() -> tuple[float, float]:
     return float(b.max() - b.min()), float(k.max() - k.min())
 
 
+# ── F. Belge (RAG) ──────────────────────────────────────────────
+# Kurallar VERİDE YAZMAZ, yalnız şirket belgelerinde durur
+# (backend/ingest/ornek_belgeler/is_kurallari.md, veri_sozlugu.md).
+# Buradaki her fonksiyon belgedeki kuralı birebir koda döker; belgeye
+# bakmayan bir agent'ın "makul" tahmini bu cevaplardan belirgin ayrışır
+# (ayrışma testte kilitli: tests/test_evals.py).
+
+KDV_ORANI = 0.20
+
+
+def _net(s: pd.DataFrame) -> pd.Series:
+    """İş kuralları › KDV: ciro KDV hariç raporlanır. Kurumsal tutarları zaten
+    KDV hariç; Mağaza/Online/Bayi ve kanalı BOŞ olanlar KDV dahil → 1,20'ye böl."""
+    return s.tutar.where(s.kanal == "Kurumsal", s.tutar / (1 + KDV_ORANI))
+
+
+def _ciro_satirlari(yil: int) -> pd.DataFrame:
+    """İş kuralları › Ciro tanımı: 2023'te tamamlandı + beklemede; 2024 ve
+    sonrası yalnız tamamlandı. İadeler (negatif tutar) toplama olduğu gibi girer."""
+    s, _ = veri()
+    durumlar = ["tamamlandı", "beklemede"] if yil == 2023 else ["tamamlandı"]
+    return s[(s.siparis_tarihi.dt.year == yil) & s.durum.isin(durumlar)]
+
+
+def ciro_net(yil: int) -> float:
+    return float(_net(_ciro_satirlari(yil)).sum())
+
+
+def ciro_2023() -> Beklenen:
+    return _tek(ciro_net(2023), "TL")
+
+
+def ciro_degisim_2024() -> Beklenen:
+    """Her yıl KENDİ tanımıyla (belge: yılları kıyaslarken her yıla kendi kuralı)."""
+    return _tek((ciro_net(2024) / ciro_net(2023) - 1) * 100, "%")
+
+
+def kanal_ciro_2024() -> Beklenen:
+    d = _ciro_satirlari(2024)
+    return _seriden(_net(d).groupby(d.kanal).sum(), "kanal", "TL")
+
+
+def bolge_ciro_2024() -> Beklenen:
+    d = _ciro_satirlari(2024)
+    return _seriden(_net(d).groupby(d.bolge).sum(), "bolge", "TL")
+
+
+def buyuk_siparis_sayisi() -> Beklenen:
+    """İş kuralları › Büyük sipariş: ham tutar ≥ 10.000 TL, durumdan bağımsız."""
+    s, _ = veri()
+    return _tek(int((s.tutar >= 10_000).sum()), "adet")
+
+
+def aktif_musteri_2023() -> Beklenen:
+    """İş kuralları › Aktif müşteri: takvim yılında ≥ 10 TAMAMLANMIŞ sipariş."""
+    s, _ = veri()
+    t = s[(s.siparis_tarihi.dt.year == 2023) & (s.durum == "tamamlandı")]
+    return _tek(int((t.groupby("musteri_no").size() >= 10).sum()), "adet")
+
+
+def sehir_en_cok() -> Beklenen:
+    """Veri sözlüğü: `sehir` aslında satış BÖLGESİ. Sayı veriden; anlamı belgeden."""
+    _, m = veri()
+    say = m.sehir.value_counts()
+    return [{"kirilim": {"sehir": str(say.index[0])}, "deger": float(say.iloc[0]), "birim": "adet"}]
+
+
+def sozlesmeli_siparis_sayisi() -> Beklenen:
+    s, _ = veri()
+    return _tek(int(s.aciklama.str.contains("sözleşmeli fiyat", case=False, na=False).sum()), "adet")
+
+
+# Belgesiz "makul" cevaplar — F sorularının ayırt edici olduğunu göstermek
+# için (testte: doğru cevapla arasında belirgin fark olmalı).
+def naif_ciro(yil: int) -> float:
+    """Belge yokken akla gelen: iptal hariç tüm siparişler, ham (KDV dahil) tutar."""
+    s, _ = veri()
+    return float(s[(s.siparis_tarihi.dt.year == yil) & (s.durum != "iptal")].tutar.sum())
+
+
 FONKSIYONLAR: dict[str, Callable[[], Beklenen]] = {
     f.__name__: f
     for f in [
@@ -169,6 +249,9 @@ FONKSIYONLAR: dict[str, Callable[[], Beklenen]] = {
         yil_toplam, segment_toplam, ilk5_musteri, tamamlanan_medyan,
         farkli_musteri, marmara_pay, kanal_iptal_orani, musteri_sehir_sayisi,
         ege_akdeniz_fark, kanal_kirilim_sayisi,
+        ciro_2023, ciro_degisim_2024, kanal_ciro_2024, bolge_ciro_2024,
+        buyuk_siparis_sayisi, aktif_musteri_2023, sehir_en_cok,
+        sozlesmeli_siparis_sayisi,
     ]
 }
 
