@@ -247,6 +247,18 @@ ORNEK_BELGE_DIR = BASE_DIR / "backend" / "ingest" / "ornek_belgeler"
 # "openai-small" (text-embedding-3-small; API'ye metin gider, ücretli).
 RAG_GOMUCU = os.getenv("RAG_GOMUCU", "bge-m3")
 
+# search_docs aracı (R4). Varsayılan ayarlar R3 erişim ölçümünden geliyor
+# (evals/sonuclar/2026-12-17-erisim): bge-m3 · bölüm · hibrit en iyisiydi
+# (MRR 1,00); önek 5, BM25'in cümle parçalarında 4'ten iyiydi, diğerlerinde eşit.
+# RAG_ACIK=0 → araç agent'a hiç gösterilmez (ablasyon: "belgesiz" koşu).
+# Paketler kurulu değilse ya da klasörde belge yoksa araç zaten gizlenir.
+RAG_ACIK = os.getenv("RAG_ACIK", "1") != "0"
+RAG_BELGE_DIR = Path(os.getenv("RAG_BELGE_DIR") or ORNEK_BELGE_DIR)
+RAG_STRATEJI = os.getenv("RAG_STRATEJI", "bolum")
+RAG_YONTEM = os.getenv("RAG_YONTEM", "hibrit")
+RAG_ONEK = int(os.getenv("RAG_ONEK", "5"))
+RAG_K = int(os.getenv("RAG_K", "4"))
+
 # ─────────────────────────────────────────────────────────────────
 #  CORS
 # ─────────────────────────────────────────────────────────────────

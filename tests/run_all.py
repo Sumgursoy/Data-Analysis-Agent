@@ -36,6 +36,7 @@ TESTLER = [
     ("evals", "test_evals.py", "Eval metrikleri, altın cevaplar, koşucu"),
     ("erisim", "test_erisim_seti.py", "RAG belgeleri ve altın erişim seti"),
     ("rag", "test_rag.py", "Parçalama, Türkçe BM25, Qdrant arama, yıl filtresi"),
+    ("search_docs", "test_search_docs.py", "search_docs aracı: görünürlük, kaynaklı çıktı, dizin parmak izi"),
 ]
 
 

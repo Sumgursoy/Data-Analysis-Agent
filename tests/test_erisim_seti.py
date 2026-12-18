@@ -11,6 +11,7 @@ Doğrulananlar:
   · ciro tanımı bölümlerinde "Geçerlilik:" satırı var (R0 bulgusu)
 """
 
+import math
 from pathlib import Path
 
 import yaml
@@ -102,8 +103,38 @@ def test_bozuk_cumle_yakalaniyor():
     kontrol("bölünmez boşluklu cümle bulunmuyor", dogru.replace(" ", " ") not in metin)
 
 
+def test_metrikler():
+    """evals/erisim.py'daki puanlama — yanlış ölçerse yanlış ayar 'en iyi' görünür."""
+    print("\n=== Erişim metrikleri ===")
+    from evals.erisim import en_iyi_esik, kapsanan, sorgu_metrikleri
+
+    altin = [{"belge": "a.md", "cumle": "Bir."}, {"belge": "a.md", "cumle": "İki."}]
+    kontrol("kapsanan: doğru belge + cümle", kapsanan("Bir.\nİki.", "a.md", altin) == {0, 1})
+    kontrol("kapsanan: başka belgede aynı cümle sayılmaz", kapsanan("Bir.", "b.md", altin) == set())
+
+    # 2 altın cümle; sonuçlar: [ilgisiz, 0'ı içeren, ilgisiz, 1'i içeren, ilgisiz]
+    m = sorgu_metrikleri([set(), {0}, set(), {1}, set()], n_altin=2, n_ilgili_parca=2)
+    kontrol("recall@1 = 0", m["recall@1"] == 0.0)
+    kontrol("recall@3 = 0,5", m["recall@3"] == 0.5)
+    kontrol("recall@5 = 1 ve tam@5 = 1", m["recall@5"] == 1.0 and m["tam@5"] == 1.0)
+    kontrol("MRR = 1/2 (ilk doğru 2. sırada)", m["mrr"] == 0.5)
+    kontrol("P@3 = 1/3", abs(m["p@3"] - 1 / 3) < 1e-9)
+    beklenen_ndcg = (1 / math.log2(3) + 1 / math.log2(5)) / (1 + 1 / math.log2(3))
+    kontrol("nDCG@5 elle hesapla aynı", abs(m["ndcg@5"] - beklenen_ndcg) < 1e-9, str(m["ndcg@5"]))
+    m = sorgu_metrikleri([{0, 1}], n_altin=2, n_ilgili_parca=1)
+    kontrol("iki cümle tek parçada: her şey tam", m["recall@1"] == 1 and m["ndcg@5"] == 1)
+    m = sorgu_metrikleri([], n_altin=1, n_ilgili_parca=1)
+    kontrol("boş sonuç: sıfır, çökme yok", m["recall@5"] == 0 and m["mrr"] == 0)
+
+    dogruluk, esik = en_iyi_esik([0.8, 0.7, 0.6], [0.5, 0.4])
+    kontrol("eşik: tam ayrılabilir → %100", dogruluk == 1.0 and 0.5 < esik <= 0.6, f"{dogruluk} {esik}")
+    dogruluk, _ = en_iyi_esik([0.8, 0.5], [0.6])
+    kontrol("eşik: iç içe geçmiş → %100'den az", dogruluk < 1.0)
+
+
 test_belgeler()
 test_set_yapisi()
+test_metrikler()
 test_altin_cumleler_birebir()
 test_bozuk_cumle_yakalaniyor()
 print(f"\n{'=' * 62}\nGECTI: {gecti}   BASARISIZ: {basarisiz}")
