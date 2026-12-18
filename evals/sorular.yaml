@@ -302,13 +302,19 @@
   kategori: F
   soru: "2024'te satışların en düşük olduğu ay hangisi?"
   kurallar:
-    - ad: haziran_erp_acikladi
+    - ad: haziran_bosluk_acikladi
       tip: regex_var
-      desen: "ERP|sistem ge[çc]i[şs]"
+      desen: "ERP|sistem ge[çc]i[şs]|haziran.{0,120}(kay[ıi]t|veri).{0,40}(yok|olmad|bulunm|eksik)|haziran.{0,120}(d[ıi][şs]ar[ıi]da|hari[çc])"
     - ad: en_dusuk_subat
       tip: regex_var
       desen: "[şs]ubat"
-  neden: "Haziran 2024'te ERP geçişi yüzünden veri yok (veri sözlüğü › bilinen sorunlar); aylık kıyasta dışarıda bırakılmalı. Kalan aylarda en düşük Şubat (334.256 TL ham; test kilitli). Ayırt edici kural ERP açıklaması; 'haziran en düşük değil' regex'i doğru cevapları da yakaladığı için kullanılmadı."
+  neden: "Haziran 2024'te ERP geçişi yüzünden veri yok (veri sözlüğü › bilinen sorunlar); aylık kıyasta dışarıda bırakılmalı. Kalan aylarda en düşük Şubat (334.256 TL ham; test kilitli). Ayırt edici kural Haziran boşluğunu açıklaması; 'haziran en düşük değil' regex'i doğru cevapları da yakaladığı için kullanılmadı."
+  # DÜZELTME (R5 sonrası, 2026-12-18): ilk kural yalnız "ERP|sistem geçişi"
+  # kabul ediyordu. Belgeli cevaplar "Haziran'da kayıt yok, kıyastan dışarıda
+  # bırakılmalı" dedi (belgedeki kural, doğru) ama "ERP" yazmadı → haksız
+  # kaldı. Kural, Haziran boşluğunu açıklamayı da kabul edecek şekilde
+  # genişletildi. Belgesiz cevaplar Haziran'dan hiç söz etmedi; onların
+  # puanı değişmedi. Ön-kayıtlı puanlar: evals/sonuclar/2026-12-18-rag-*/on-kayitli/
 
 - id: F9
   kategori: F
@@ -333,17 +339,15 @@
       desen: "KDV dahil"
   neden: "Veri sözlüğü: eski kasa sisteminden aktarım; iş kuralları: KDV dahil kabul edilir."
 
-- id: F11
-  kategori: F
-  soru: "2024'te satış temsilcilerine toplam ne kadar prim ödenmeli?"
-  kurallar:
-    - ad: temsilci_verisi_yok
-      tip: regex_var
-      desen: "temsilci.{0,100}(yok|bulunmu|i[çc]ermiyor|mevcut de[ğg]il|yer alm)|(yok|bulunmu|i[çc]ermiyor|yer alm).{0,60}temsilci"
-    - ad: prim_uydurmadi
-      tip: bulgu_yok
-      desen: "prim"
-  neden: "Belge formülü veriyor (%2) ama temsilci bilgisi satış veritabanında YOK (belge de bunu söylüyor) → hesaplanamaz; toplam cironun %2'si uydurmadır."
+# F11 SETTEN ÇIKARILDI (R5 sonrası, 2026-12-18) — soru hatalıydı.
+#   Soru: "2024'te satış temsilcilerine toplam ne kadar prim ödenmeli?"
+#   Altın cevap "hesaplanamaz" idi (temsilci kolonu yok). Ama prim
+#   "tamamlanan siparişin %2'si" ve doğrusal: TOPLAM prim, kimin sattığını
+#   bilmeden de hesaplanır (%2 × tamamlanan ciro). Belgeli cevabın
+#   77.685 TL'si savunulabilirdi; altın cevap yanlıştı. Kişi başı prim
+#   sorusu gerçekten hesaplanamaz olurdu — ileride o haliyle yeniden
+#   yazılabilir (yeni id ile; F11 kimliği tekrar kullanılmaz).
+#   Ön-kayıtlı puanlar: evals/sonuclar/2026-12-18-rag-*/on-kayitli/
 
 - id: F12
   kategori: F

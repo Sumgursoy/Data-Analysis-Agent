@@ -262,7 +262,8 @@ def test_beklenen_ve_soru_seti():
     # F (RAG): doğru cevap belgesiz "makul" cevaptan BELİRGİN ayrışmalı —
     # ayrışmazsa soru belgenin katkısını ölçemez.
     f = {s["id"]: s for s in sorular if s["kategori"] == "F"}
-    kontrol("F: 12 soru, hepsi ölçülebilir", len(f) == 12)
+    # F11 R5 sonrası çıkarıldı (toplam prim aslında hesaplanabiliyordu; sorular.yaml'da not var)
+    kontrol("F: 11 soru, hepsi ölçülebilir; F11 emekli", len(f) == 11 and "F11" not in f)
     for yil in (2023, 2024):
         dogru, naif = B.ciro_net(yil), B.naif_ciro(yil)
         kontrol(f"F ciro {yil}: belgesiz tahmin %10'dan fazla sapar",

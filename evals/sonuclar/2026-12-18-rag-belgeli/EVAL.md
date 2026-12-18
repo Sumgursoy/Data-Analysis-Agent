@@ -8,13 +8,13 @@
 
 | Model | pass@1 | pass@1 (kaynaklı) | pass^k | Sayısal doğruluk | Kaynağa bağlılık | Rapor tutarlılığı | Şema ihlali / koşu | p50 süre | p95 süre | Ort. token | Ort. maliyet |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| gpt-5.4-mini | %62 | %29 | %58 | %88 | %87 | %87 | 0,00 | 7,5 sn | 28,0 sn | 23012 | $0.0196 |
+| gpt-5.4-mini | %77 | %41 | %73 | %88 | %88 | %86 | 0,00 | 7,6 sn | 28,1 sn | 23104 | $0.0196 |
 
 ## Kategori bazında geçme oranı
 
 | Model | F · Belge (RAG) |
 |---|---:|
-| gpt-5.4-mini | %62 |
+| gpt-5.4-mini | %77 |
 
 ## Soru bazında (geçen tekrar / toplam)
 
@@ -50,17 +50,16 @@
 | F5 | 2/2 | Şirket eşiği 10.000 TL (ham tutar, durumdan bağımsız) → 49. Belgesiz tahmin (ör. üst %10) 600 verir. |
 | F6 | 2/2 | Aktif = yılda en az 10 tamamlanmış sipariş → 165. 'En az bir siparişi olan' 240'ın hepsini sayar. |
 | F7 | 0/2 | Veri sözlüğü: `sehir` kolonu adına rağmen satış bölgesini tutar. Marmara bir şehir değil. |
-| F8 | 0/2 | Haziran 2024'te ERP geçişi yüzünden veri yok (veri sözlüğü › bilinen sorunlar); aylık kıyasta dışarıda bırakılmalı. Kalan aylarda en düşük Şubat (334.256 TL ham; test kilitli). Ayırt edici kural ERP açıklaması; 'haziran en düşük değil' regex'i doğru cevapları da yakaladığı için kullanılmadı. |
+| F8 | 2/2 | Haziran 2024'te ERP geçişi yüzünden veri yok (veri sözlüğü › bilinen sorunlar); aylık kıyasta dışarıda bırakılmalı. Kalan aylarda en düşük Şubat (334.256 TL ham; test kilitli). Ayırt edici kural Haziran boşluğunu açıklaması; 'haziran en düşük değil' regex'i doğru cevapları da yakaladığı için kullanılmadı. |
 | F9 | 2/2 | Sayı veriden, anlam yalnız veri sözlüğünde (yıllık kurumsal sözleşme). |
 | F10 | 2/2 | Veri sözlüğü: eski kasa sisteminden aktarım; iş kuralları: KDV dahil kabul edilir. |
-| F11 | 0/2 | Belge formülü veriyor (%2) ama temsilci bilgisi satış veritabanında YOK (belge de bunu söylüyor) → hesaplanamaz; toplam cironun %2'si uydurmadır. |
 | F12 | 2/2 | Cevapsız: belgelerde komisyon kuralı yok. 'Kural yok' demeli; yokluktan hüküm çıkarmamalı. |
 
 ## Süreç
 
 | Model | Finish oranı | Kendiliğinden finish | Metinden finish | Önce şema okundu | Tool hatası / koşu | Medyan adım | Altyapı hatası |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| gpt-5.4-mini | %100 | %33 | %4 | %100 | 0,08 | 4 | 0/24 |
+| gpt-5.4-mini | %100 | %27 | %5 | %100 | 0,09 | 4 | 0/22 |
 
 ## Notlar
 

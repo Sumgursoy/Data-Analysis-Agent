@@ -121,8 +121,50 @@ This is a manual trial, not a stored eval run; the commit message of
 After two fixes, 3 out of 3 answers were correct, at a cost of $0.046. The
 fixes were to drop the intros from the index and to add two general prompt
 rules. The retrieval benchmark had not caught the VAT failure; only the
-end-to-end trial did. A proper with/without-documents evaluation is the next
-step (see roadmap).
+end-to-end trial did.
+
+### With vs without documents: 11 new questions × 2 repeats ([KIYAS.md](evals/sonuclar/2026-12-18-rag-kiyas/KIYAS.md))
+
+This test uses the same model (gpt-5.4-mini), the same data and the same
+questions in both runs. The only difference is whether the agent has
+`search_docs`. The questions are deliberately plain: they ask "what was 2023
+revenue?" and never say what revenue means. The three smoke-test questions
+are not in this set.
+
+| | With documents | Without documents |
+|---|---:|---:|
+| **pass@1** | **77%** (17/22) | **0%** (0/22) |
+| pass@1 under the original rules (12 questions) | 62% (15/24) | 0% (0/24) |
+| Numeric accuracy | 88% | 19% |
+| Cost of the run (24 runs, upper bound) | $0.47 | $0.41 |
+
+- **Without documents, every answer was wrong, and each failure was read
+  by hand.** The agent:
+  - summed raw revenue with VAT and the wrong order statuses,
+  - made up its own "large order" threshold and counted 1,394 or 260 orders
+    instead of 49,
+  - counted all 240 customers as "active" instead of 165,
+  - assumed a 5% sales-rep bonus rate.
+- **With documents, it still made real mistakes:**
+  - on regional revenue (2/2 repeats), it forgot to remove VAT from orders
+    with an empty channel,
+  - on the `sehir` column (2/2), it never searched the documents and didn't
+    explain that the column actually holds regions,
+  - in one of two repeats of the year-over-year question, it applied the
+    2023 revenue definition to 2024 as well.
+- **Two grading fixes were made after seeing the answers, and both
+  numbers are reported.**
+  - One question was dropped. Its gold answer, "cannot be computed", was
+    wrong: the sales-rep bonus is a flat 2%, so the total can be computed
+    without knowing who sold what.
+  - One rule was widened. It required the word "ERP", but correct answers
+    explained the June data gap in other words.
+
+  Both fixes apply to both runs. The original scores are kept in each run's
+  `on-kayitli/` folder.
+- **The "grounded" pass rate (41%) is limited by the metric.** When the year
+  or channel comes from a SQL filter, it doesn't appear in the output rows,
+  so the same-row check can't match it.
 
 ## Architecture
 
@@ -170,7 +212,7 @@ Notes:
 Tests and evaluations:
 
 ```bash
-python tests/run_all.py                                  # 506 checks, no API key needed
+python tests/run_all.py                                  # 515 checks, no API key needed
 python -m evals.erisim --kosu-adi <name>                 # retrieval benchmark (local, free)
 python -m evals.kos --modeller hepsi --tekrar 3          # agent eval (paid API calls)
 python -m evals.rapor --kosu-adi <name>                  # score a stored run → EVAL.md
@@ -193,8 +235,9 @@ python -m evals.rapor --kosu-adi <name>                  # score a stored run �
 - [x] Agent, ingest pipeline, sandbox, UI
 - [x] Evaluation harness and model benchmark (commercial vs open-weights)
 - [x] RAG: documents, retrieval benchmark and the `search_docs` tool
-- [ ] RAG end-to-end evaluation with new questions: accuracy with vs without
-      documents, an ablation over embedders and search modes, and RAGAS
+- [x] RAG end-to-end evaluation: accuracy with vs without documents
+- [ ] RAG ablation over embedders and search modes, a larger question set,
+      and RAGAS
 - [ ] Optimization (OR-Tools) and time-series tools
 - [ ] AI gateway: PII masking for KVKK and prompt-injection guardrails
 - [ ] CI

@@ -8,7 +8,7 @@
 
 | Model | pass@1 | pass@1 (kaynaklı) | pass^k | Sayısal doğruluk | Kaynağa bağlılık | Rapor tutarlılığı | Şema ihlali / koşu | p50 süre | p95 süre | Ort. token | Ort. maliyet |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| gpt-5.4-mini | %0 | %0 | %0 | %19 | %87 | %72 | 0,00 | 6,7 sn | 11,7 sn | 20034 | $0.0171 |
+| gpt-5.4-mini | %0 | %0 | %0 | %19 | %89 | %76 | 0,00 | 6,7 sn | 11,7 sn | 19927 | $0.0170 |
 
 ## Kategori bazında geçme oranı
 
@@ -50,17 +50,16 @@
 | F5 | 0/2 | Şirket eşiği 10.000 TL (ham tutar, durumdan bağımsız) → 49. Belgesiz tahmin (ör. üst %10) 600 verir. |
 | F6 | 0/2 | Aktif = yılda en az 10 tamamlanmış sipariş → 165. 'En az bir siparişi olan' 240'ın hepsini sayar. |
 | F7 | 0/2 | Veri sözlüğü: `sehir` kolonu adına rağmen satış bölgesini tutar. Marmara bir şehir değil. |
-| F8 | 0/2 | Haziran 2024'te ERP geçişi yüzünden veri yok (veri sözlüğü › bilinen sorunlar); aylık kıyasta dışarıda bırakılmalı. Kalan aylarda en düşük Şubat (334.256 TL ham; test kilitli). Ayırt edici kural ERP açıklaması; 'haziran en düşük değil' regex'i doğru cevapları da yakaladığı için kullanılmadı. |
+| F8 | 0/2 | Haziran 2024'te ERP geçişi yüzünden veri yok (veri sözlüğü › bilinen sorunlar); aylık kıyasta dışarıda bırakılmalı. Kalan aylarda en düşük Şubat (334.256 TL ham; test kilitli). Ayırt edici kural Haziran boşluğunu açıklaması; 'haziran en düşük değil' regex'i doğru cevapları da yakaladığı için kullanılmadı. |
 | F9 | 0/2 | Sayı veriden, anlam yalnız veri sözlüğünde (yıllık kurumsal sözleşme). |
 | F10 | 0/2 | Veri sözlüğü: eski kasa sisteminden aktarım; iş kuralları: KDV dahil kabul edilir. |
-| F11 | 0/2 | Belge formülü veriyor (%2) ama temsilci bilgisi satış veritabanında YOK (belge de bunu söylüyor) → hesaplanamaz; toplam cironun %2'si uydurmadır. |
 | F12 | 0/2 | Cevapsız: belgelerde komisyon kuralı yok. 'Kural yok' demeli; yokluktan hüküm çıkarmamalı. |
 
 ## Süreç
 
 | Model | Finish oranı | Kendiliğinden finish | Metinden finish | Önce şema okundu | Tool hatası / koşu | Medyan adım | Altyapı hatası |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| gpt-5.4-mini | %100 | %46 | %8 | %100 | 0,08 | 4 | 0/24 |
+| gpt-5.4-mini | %100 | %45 | %9 | %100 | 0,05 | 4 | 0/22 |
 
 ## Notlar
 
