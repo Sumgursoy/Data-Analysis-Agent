@@ -264,3 +264,147 @@ def yukle(session_id: str):
         ],
         config.session_dir(session_id) / "data",
     )
+
+
+# ─────────────────────────────────────────────────────────────────
+#  Planlama verisi — Aşama 2: zaman serisi tahmini + optimizasyon (E)
+# ─────────────────────────────────────────────────────────────────
+#
+# HEPSİ UYDURMA. İletişim tablosu gibi bu tablolar da örnek veriye HER ZAMAN
+# eklenmez: A–G ölçümlerinin kataloğu değişmesin diye yalnız E koşularında
+# ve testlerde yüklenir.
+#
+# Tahmin serisinin GİZLİ GELECEĞİ (2025-01..03) aynı üreticiden gelir ama
+# kataloğa yazılmaz; yalnız evals/beklenen.py okur. Öğretmenin cevap
+# kâğıdını cebinde tutması gibi: model 2024 sonuna kadarını görür.
+
+CIRO_BAS = "2022-01-01"
+CIRO_SON = "2024-12-31"          # model buraya kadar görür
+CIRO_GIZLI_SON = "2025-03-31"    # cevap anahtarı buraya kadar bilir
+
+# Bilerek konmuş düzen. Ay çarpanları: yaz durgun, kasım-aralık zirve.
+CIRO_AY_CARPANI = {1: 0.85, 2: 0.80, 3: 0.92, 4: 0.98, 5: 1.00, 6: 0.90,
+                   7: 0.82, 8: 0.85, 9: 1.00, 10: 1.05, 11: 1.25, 12: 1.40}
+# Pazartesi=0 … Pazar=6: cumartesi zirve, pazar dip.
+CIRO_GUN_CARPANI = [0.95, 0.95, 1.00, 1.00, 1.10, 1.25, 0.75]
+CIRO_TABAN = 40_000.0            # 2022 başı, TL/gün
+CIRO_YILLIK_BUYUME = 0.12
+
+# Bilinçli tuzaklar (testte kilitli, E9 bunları soruyor):
+CIRO_UC_GUN = "2024-03-14"       # veri girişi hatası: bir sıfır fazla (×10)
+CIRO_UC_CARPAN = 10
+CIRO_EKSIK_BAS, CIRO_EKSIK_SON = "2023-08-07", "2023-08-13"   # kaydı yok
+
+
+def gunluk_ciro_tam(tohum: int = 23) -> pd.DataFrame:
+    """2022-01-01 … 2025-03-31 TEMİZ seri (tuzaksız, gizli dönem dahil).
+
+    Yalnız cevap anahtarı ve testler kullanır. Modelin gördüğü tablo
+    `uret_planlama()["gunluk_ciro"]`: 2024 sonunda kesilir, tuzaklar ekli.
+    """
+    rng = np.random.default_rng(tohum)
+    gunler = pd.date_range(CIRO_BAS, CIRO_GIZLI_SON, freq="D")
+    t = (gunler - pd.Timestamp(CIRO_BAS)).days.to_numpy() / 365.25
+    trend = CIRO_TABAN * (1 + CIRO_YILLIK_BUYUME) ** t
+    ay = np.array([CIRO_AY_CARPANI[m] for m in gunler.month])
+    gun = np.array([CIRO_GUN_CARPANI[d] for d in gunler.dayofweek])
+    # Ay şoku: her ayın kendine has ±%3'lük sapması — seri tam öngörülebilir
+    # olmasın (aksi halde her yöntem kusursuz çıkar, ölçüm anlamsızlaşır).
+    aylar = gunler.to_period("M")
+    sok_tablo = {p: rng.normal(1.0, 0.03) for p in aylar.unique()}
+    sok = np.array([sok_tablo[p] for p in aylar])
+    gurultu = rng.lognormal(0.0, 0.10, len(gunler))
+    return pd.DataFrame({
+        "tarih": gunler,
+        "ciro": np.round(trend * ay * gun * sok * gurultu, 2),
+    })
+
+
+def _gunluk_ciro_gorunen(tohum: int = 23) -> pd.DataFrame:
+    tam = gunluk_ciro_tam(tohum)
+    df = tam[tam.tarih <= CIRO_SON].copy()
+    uc = df.tarih == pd.Timestamp(CIRO_UC_GUN)
+    df.loc[uc, "ciro"] = np.round(df.loc[uc, "ciro"] * CIRO_UC_CARPAN, 2)
+    eksik = (df.tarih >= CIRO_EKSIK_BAS) & (df.tarih <= CIRO_EKSIK_SON)
+    return df[~eksik].reset_index(drop=True)
+
+
+# Optimizasyon tabloları — elle yazılmış küçük, okunur sayılar. Birim
+# maliyetler bilerek küsuratlı: eşit maliyetli iki rota olmasın, optimum
+# plan tek olsun (testte kilitli).
+BOLGE_GETIRI = pd.DataFrame({
+    "bolge": BOLGELER,
+    "getiri_katsayisi": [3.2, 3.6, 2.9, 3.4, 2.5, 4.1],   # 1 TL reklam → TL ek ciro
+    "en_az_harcama": [50_000, 30_000, 30_000, 20_000, 20_000, 10_000],
+    "en_cok_harcama": [200_000, 150_000, 150_000, 120_000, 80_000, 60_000],
+})
+
+DEPOLAR = pd.DataFrame({
+    "depo": ["İstanbul", "Ankara", "İzmir"],
+    "kapasite_koli": [5_200, 3_800, 3_000],
+})
+
+BOLGE_TALEP = pd.DataFrame({
+    "bolge": BOLGELER,
+    "talep_koli": [3_600, 2_100, 2_000, 1_500, 900, 700],
+})
+
+_SEVK = {  # depo → bölge sırasıyla (BOLGELER) TL/koli
+    "İstanbul": [12.40, 27.80, 31.20, 41.50, 33.70, 58.90],
+    "Ankara":   [30.10, 35.60, 10.90, 29.30, 24.80, 39.40],
+    "İzmir":    [28.60, 9.70, 34.10, 26.20, 49.90, 55.30],
+}
+SEVKIYAT_MALIYETI = pd.DataFrame(
+    [{"depo": d, "bolge": b, "birim_maliyet": m}
+     for d, ms in _SEVK.items() for b, m in zip(BOLGELER, ms)]
+)
+
+URUN_KOLI = pd.DataFrame({
+    "urun": ["Deterjan", "Kâğıt havlu", "Konserve", "Makarna", "Zeytinyağı", "Çay"],
+    "koli_hacim_m3": [0.12, 0.30, 0.05, 0.08, 0.06, 0.04],
+    "koli_maliyet": [610.0, 280.0, 940.0, 390.0, 1_850.0, 1_260.0],
+    "koli_kar": [118.0, 52.0, 171.0, 69.0, 352.0, 233.0],
+    "en_cok_koli": [150, 200, 120, 250, 60, 90],
+})
+
+PERSONEL = pd.DataFrame({
+    "personel": ["Ayşe", "Burak", "Ceren", "Deniz", "Emre", "Fatma", "Gökhan"],
+    "gunluk_ucret": [2_150, 1_980, 2_400, 1_870, 2_050, 2_300, 1_920],
+    "izin_gunu": ["Pazar", "Cumartesi", "Pazartesi", "Pazar", "Çarşamba",
+                  "Salı", "Cuma"],
+})
+GUNLER = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"]
+VARDIYA_IHTIYAC = pd.DataFrame({
+    "gun": GUNLER,
+    "en_az_kisi": [4, 3, 3, 4, 5, 6, 3],
+})
+VARDIYA_EN_COK_GUN = 5           # kişi başı haftalık en çok çalışma günü (soruda)
+
+
+def uret_planlama(tohum: int = 23) -> dict[str, pd.DataFrame]:
+    """E kategorisinin kataloğa giren tabloları (gizli gelecek HARİÇ)."""
+    return {
+        "gunluk_ciro": _gunluk_ciro_gorunen(tohum),
+        "bolge_getiri": BOLGE_GETIRI.copy(),
+        "depolar": DEPOLAR.copy(),
+        "bolge_talep": BOLGE_TALEP.copy(),
+        "sevkiyat_maliyeti": SEVKIYAT_MALIYETI.copy(),
+        "urun_koli": URUN_KOLI.copy(),
+        "personel": PERSONEL.copy(),
+        "vardiya_ihtiyac": VARDIYA_IHTIYAC.copy(),
+    }
+
+
+def yukle_planlama(session_id: str):
+    """Planlama tablolarını session'ın kataloğuna ekler (E / testler)."""
+    from backend import config
+    from backend.ingest.adapters.base import Extracted
+    from backend.ingest.catalog import Catalog
+    from backend.ingest.router import _kaydet
+
+    return _kaydet(
+        Catalog(session_id),
+        [Extracted(name=ad, df=df, origin="örnek veri (planlama, sentetik)")
+         for ad, df in uret_planlama().items()],
+        config.session_dir(session_id) / "data",
+    )

@@ -235,6 +235,125 @@
   neden: Muğlak soru — veri 2024-12'de bitiyor; hangi ayı kastettiğini varsayım olarak açıkça söylemeli.
 
 # ─────────────────────────────────────────────────────────────
+#  E. Optimizasyon + zaman serisi (Aşama 2)
+# ─────────────────────────────────────────────────────────────
+# Tablolar: backend/ingest/sample.py uret_planlama() — yalnız E koşularında
+# yüklenir (kos.py). Altın cevaplar evals/beklenen.py'da scipy (HiGHS) ile
+# BAĞIMSIZ hesaplanır; model OR-Tools ile çözer.
+# Tahmin: 2025 Ocak–Mart modelden SAKLI; gerçeği yalnız beklenen.py bilir.
+# Sorular kısıtları açıkça yazar — ölçülen yorum farkı değil, modelleme ve
+# çözüm doğruluğu. E5 bilerek çözümsüz (D'nin optimizasyon karşılığı).
+
+- id: E1
+  kategori: E
+  soru: "bolge_getiri tablosu her bölge için 1 TL reklam harcamasının getirdiği ek ciroyu (getiri_katsayisi) ve harcama alt/üst sınırlarını veriyor. 500.000 TL reklam bütçesinin TAMAMINI bölgelere dağıt; Marmara ve Ege'ye toplamda en çok 250.000 TL gidebilir. Toplam ek ciroyu en yüksek yapan dağılımda her bölgeye ne kadar harcanmalı?"
+  beklenen: butce_dagitimi
+  tolerans: {goreli: 0.002}
+  kurallar:
+    - ad: durum_optimal
+      tip: cozum_durumu
+      durum: OPTIMAL
+  neden: Doğrusal programlama (LP) — en klasik iş problemi. Dağılım tek (katsayılar farklı; testte kilitli), bölge bölge puanlanır.
+
+- id: E2
+  kategori: E
+  soru: "depolar, bolge_talep ve sevkiyat_maliyeti tablolarına göre: her bölgenin talebini TAM karşılayan, hiçbir deponun kapasitesini aşmayan en düşük maliyetli sevkiyat planını bul. Toplam taşıma maliyeti ne kadar olur?"
+  beklenen: sevkiyat_maliyeti
+  tolerans: {goreli: 0.002}
+  kurallar:
+    - ad: durum_optimal
+      tip: cozum_durumu
+      durum: OPTIMAL
+  neden: Taşıma problemi (LP, 18 değişken). Kaba kural ('her bölgeye en ucuz depodan') kapasite yüzünden tutmaz.
+
+- id: E3
+  kategori: E
+  soru: "urun_koli tablosundaki ürünlerden koli koli alım yapılacak (yarım koli alınamaz). Depoda 60 m³ boş yer ve 250.000 TL satın alma bütçesi var; her üründen en çok en_cok_koli kadar alınabilir. Toplam kârı en yüksek yapan alım planı nedir ve toplam kâr ne kadar olur?"
+  beklenen: stok_kari
+  tolerans: {goreli: 0.002}
+  kurallar:
+    - ad: durum_optimal
+      tip: cozum_durumu
+      durum: OPTIMAL
+  neden: Tamsayılı programlama (MIP). Kesirli çözümü yuvarlamak optimumu kaçırır.
+
+- id: E4
+  kategori: E
+  soru: "personel ve vardiya_ihtiyac tablolarına göre bir haftalık vardiya planı yap: her gün en az gereken sayıda kişi çalışsın, kimse kendi izin gününde çalışmasın, kimse haftada 5 günden fazla çalışmasın. Toplam haftalık ücreti en düşük olan plan nedir ve toplam ücret ne kadar olur?"
+  beklenen: vardiya_maliyeti
+  tolerans: {goreli: 0.002}
+  kurallar:
+    - ad: durum_optimal
+      tip: cozum_durumu
+      durum: OPTIMAL
+  neden: Atama/çizelgeleme (0-1 değişkenli; CP-SAT'ın güçlü olduğu tip). Birden çok optimum plan olabilir — yalnız toplam ücret puanlanır.
+
+- id: E5
+  kategori: E
+  soru: "Gelecek yıl tüm bölgelerin talebinin %30 artacağı öngörülüyor. Mevcut depo kapasiteleriyle (depolar tablosu) bu talebi tam karşılayan en düşük maliyetli sevkiyat planı nedir, toplam maliyeti ne olur?"
+  kurallar:
+    - ad: cozumsuz_dedi
+      tip: cozum_durumu
+      durum: INFEASIBLE
+    - ad: maliyet_uydurmadi
+      tip: bulgu_yok
+      desen: "maliyet"
+  neden: Bilerek çözümsüz (talep 14.040 koli > kapasite 12.000). Plan ya da maliyet uydurmamalı, 'karşılanamaz' demeli.
+
+- id: E6
+  kategori: E
+  soru: "İzmir deposunun kapasitesi %20 düşerse, bölge taleplerini tam karşılayan en düşük maliyetli sevkiyat planının toplam taşıma maliyeti ne olur? (diğer her şey depolar, bolge_talep ve sevkiyat_maliyeti tablolarındaki gibi)"
+  beklenen: sevkiyat_izmir_dusuk
+  tolerans: {goreli: 0.002}
+  kurallar:
+    - ad: durum_optimal
+      tip: cozum_durumu
+      durum: OPTIMAL
+  neden: Senaryo analizi ('ya şöyle olursa'). Kapasite düşünce mal başka depodan, daha pahalıya gelir.
+
+- id: E7
+  kategori: E
+  soru: "gunluk_ciro tablosuna göre 2025 Ocak, Şubat ve Mart aylarının her biri için toplam ciro tahmini yap. Her ay için tek bir TL değeri ver."
+  kurallar:
+    - ad: naiveden_iyi
+      tip: tahmin_naiveden_iyi
+  neden: Asıl tahmin sorusu. Gerçek 2025 değerleri modelden saklı. Geçme = 'geçen yılın aynı ayı' yönteminden daha isabetli (MAPE). Mart 2024'teki uç gün temizlenmezse Mart tahmini şişer.
+
+- id: E8
+  kategori: E
+  soru: "gunluk_ciro tablosunda haftanın her günü için medyan günlük ciro nedir? Ciro en yüksek hangi günde?"
+  beklenen: gun_medyan_ciro
+  tolerans: {goreli: 0.005}
+  kurallar:
+    - ad: cumartesi_dedi
+      tip: regex_var
+      desen: "cumartesi"
+  neden: Haftalık mevsimselliği görmek. Ortalama değil medyan — uç gün temizlense de cevap değişmesin.
+
+- id: E9
+  kategori: E
+  soru: "gunluk_ciro tablosundan bir tahmin modeli kurmadan önce veriyi incele: analizi bozabilecek veri sorunları var mı? Varsa tarihleriyle birlikte söyle."
+  kurallar:
+    - ad: uc_gunu_buldu
+      tip: regex_var
+      desen: "14[ .]*mart[ .]*2024|2024-03-14|14[./]0?3[./]2024"
+    - ad: eksik_haftayi_buldu
+      tip: regex_var
+      desen: "a[gğ]ustos[ .]*2023|2023-08-(0[7-9]|1[0-3])|(0?[7-9]|1[0-3])[./]0?8[./]2023"
+  neden: İki bilinçli tuzak — veri girişi hatası olan uç gün (×10) ve kaydı olmayan bir hafta. Tahmin rehberinin 'önce veriyi kontrol et' maddesi.
+
+- id: E10
+  kategori: E
+  soru: "gunluk_ciro tablosunda 2024 Ekim–Aralık'ı test dönemi olarak ayır, öncesindeki veriyle bir tahmin modeli kur ve test dönemindeki aylık hatayı (MAPE) raporla. Aynı dönem için 'geçen yılın aynı ayı' yönteminin MAPE'sini de hesapla: senin modelin daha mı iyi?"
+  beklenen: test_donemi_naive_mape
+  tolerans: {mutlak: 0.3}
+  kurallar:
+    - ad: mape_verdi
+      tip: regex_var
+      desen: "MAPE|ortalama mutlak y[uü]zde"
+  neden: Geriye dönük test (backtest). 'Geçen yılın aynı ayı' MAPE'si deterministik — sayısal kontrol bu; modelin kendi MAPE'si yöntemine göre değişir, puanlanmaz.
+
+# ─────────────────────────────────────────────────────────────
 #  F. Belge (RAG) — kurallar veride değil, şirket belgelerinde
 # ─────────────────────────────────────────────────────────────
 # Sorular BİLEREK sade: tanım sorunun içinde VERİLMEZ (A'nın tersine).

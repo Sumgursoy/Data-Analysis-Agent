@@ -82,6 +82,28 @@ async def main() -> int:
         kontrol("mount okunuyor (Türkçe karakterli host yolu)",
                 "Marmara" in r.result_repr, r.result_repr or r.traceback or "")
 
+        print("\n── optimizasyon (OR-Tools, Aşama 2) " + "─" * 27)
+        kontrol("el sıkışmada ortools sürümü bildirildi",
+                bool(getattr(k, "surumler", {}).get("ortools")), str(getattr(k, "surumler", None)))
+        r = await calistir(
+            "from ortools.linear_solver import pywraplp\n"
+            "s = pywraplp.Solver.CreateSolver('GLOP')\n"
+            "x = s.NumVar(0, 4, 'x'); y = s.NumVar(0, 3, 'y')\n"
+            "s.Add(x + y <= 5)\n"
+            "s.Maximize(3 * x + 2 * y)\n"
+            "(s.Solve() == pywraplp.Solver.OPTIMAL, round(s.Objective().Value(), 6))"
+        )
+        kontrol("küçük LP çözülüyor (optimum 14)", "(True, 14.0)" in r.result_repr,
+                r.result_repr or r.traceback or "")
+        r = await calistir(
+            "from ortools.sat.python import cp_model\n"
+            "m = cp_model.CpModel(); a = m.NewIntVar(0, 10, 'a')\n"
+            "m.Add(2 * a <= 7); m.Maximize(a)\n"
+            "c = cp_model.CpSolver(); (c.Solve(m) == cp_model.OPTIMAL, c.Value(a))"
+        )
+        kontrol("CP-SAT tamsayı çözüyor (a=3)", "(True, 3)" in r.result_repr,
+                r.result_repr or r.traceback or "")
+
         print("\n── grafik stili " + "─" * 47)
         r = await calistir(
             "import matplotlib as m\n"

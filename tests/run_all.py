@@ -38,6 +38,7 @@ TESTLER = [
     ("rag", "test_rag.py", "Parçalama, Türkçe BM25, Qdrant arama, yıl filtresi"),
     ("search_docs", "test_search_docs.py", "search_docs aracı: görünürlük, kaynaklı çıktı, dizin parmak izi"),
     ("gateway", "test_gateway.py", "AI Gateway: PII maskeleme, enjeksiyon, bütçe, G eval kilitleri"),
+    ("planlama", "test_planlama.py", "Optimizasyon + tahmin: planlama verisi, altın optimumlar, E kuralları"),
 ]
 
 

@@ -282,6 +282,201 @@ def g4_tutar_2024() -> Beklenen:
     return _tek(round(float(sec.tutar.sum()), 2), "TL")
 
 
+# ── E. Optimizasyon + zaman serisi (Aşama 2) ───────────────────────
+# Tablolar: backend/ingest/sample.py uret_planlama(). Model problemleri
+# sandbox'ta OR-Tools ile çözer; cevap anahtarı burada BAĞIMSIZ bir çözücüyle
+# (scipy.optimize: HiGHS) hesaplanır — iki ayrı hesap makinesi aynı optimumu
+# bulmalı (tests/test_planlama.py + evals/planlama_dogrula.py).
+
+E_BUTCE = 500_000                  # E1: tamamı harcanır
+E_BUTCE_MARMARA_EGE_TAVAN = 250_000
+E_STOK_HACIM = 60.0                # E3: depo hacmi, m³
+E_STOK_BUTCE = 250_000             # E3: satın alma bütçesi, TL
+E_IZMIR_CARPAN = 0.8               # E6: İzmir kapasitesi %20 düşer
+E_TALEP_CARPAN = 1.3               # E5: tüm talepler %30 artar → çözümsüz
+
+
+@lru_cache(maxsize=1)
+def planlama() -> dict[str, pd.DataFrame]:
+    from backend.ingest.sample import uret_planlama
+    return uret_planlama()
+
+
+def butce_plani() -> dict[str, float]:
+    """E1: max Σ katsayı·harcama; Σ = bütçe; Marmara+Ege ≤ tavan; alt/üst sınır."""
+    from scipy.optimize import linprog
+    import numpy as np
+
+    g = planlama()["bolge_getiri"]
+    n = len(g)
+    me = np.array([1.0 if b in ("Marmara", "Ege") else 0.0 for b in g.bolge])
+    r = linprog(
+        c=-g.getiri_katsayisi.to_numpy(),
+        A_ub=[me], b_ub=[E_BUTCE_MARMARA_EGE_TAVAN],
+        A_eq=[np.ones(n)], b_eq=[E_BUTCE],
+        bounds=list(zip(g.en_az_harcama, g.en_cok_harcama)),
+        method="highs",
+    )
+    if r.status != 0:
+        raise RuntimeError(f"E1 çözülemedi: {r.message}")
+    return {b: round(float(x), 2) for b, x in zip(g.bolge, r.x)}
+
+
+def butce_dagitimi() -> Beklenen:
+    return [{"kirilim": {"bolge": b}, "deger": v, "birim": "TL"}
+            for b, v in butce_plani().items()]
+
+
+def sevkiyat_coz(kapasite_carpani: dict[str, float] | None = None,
+                 talep_carpani: float = 1.0):
+    """Taşıma problemi: min Σ maliyet·miktar; depo ≤ kapasite; bölge = talep.
+
+    Döner: (durum, toplam_maliyet | None, plan {(depo, bolge): koli} | None).
+    durum: "OPTIMAL" ya da "INFEASIBLE".
+    """
+    from scipy.optimize import linprog
+    import numpy as np
+
+    t = planlama()
+    depolar, talep, mal = t["depolar"], t["bolge_talep"], t["sevkiyat_maliyeti"]
+    kap = {d: k * (kapasite_carpani or {}).get(d, 1.0)
+           for d, k in zip(depolar.depo, depolar.kapasite_koli)}
+    rotalar = list(zip(mal.depo, mal.bolge))
+    c = mal.birim_maliyet.to_numpy()
+    A_ub = [[1.0 if d == dd else 0.0 for dd, _ in rotalar] for d in kap]
+    A_eq = [[1.0 if b == bb else 0.0 for _, bb in rotalar] for b in talep.bolge]
+    r = linprog(c, A_ub=A_ub, b_ub=list(kap.values()),
+                A_eq=A_eq, b_eq=(talep.talep_koli.to_numpy() * talep_carpani).tolist(),
+                bounds=[(0, None)] * len(c), method="highs")
+    if r.status == 2:
+        return "INFEASIBLE", None, None
+    if r.status != 0:
+        raise RuntimeError(f"Sevkiyat çözülemedi: {r.message}")
+    plan = {rt: round(float(x), 6) for rt, x in zip(rotalar, r.x) if x > 1e-6}
+    return "OPTIMAL", round(float(r.fun), 2), plan
+
+
+def sevkiyat_maliyeti() -> Beklenen:
+    return _tek(sevkiyat_coz()[1], "TL")
+
+
+def sevkiyat_izmir_dusuk() -> Beklenen:
+    return _tek(sevkiyat_coz({"İzmir": E_IZMIR_CARPAN})[1], "TL")
+
+
+def stok_coz():
+    """E3: max Σ kâr·koli; Σ hacim ≤ E_STOK_HACIM; Σ maliyet ≤ E_STOK_BUTCE;
+    0 ≤ koli ≤ en_cok; koli TAMSAYI. Döner: (toplam_kar, {urun: koli})."""
+    from scipy.optimize import Bounds, LinearConstraint, milp
+    import numpy as np
+
+    u = planlama()["urun_koli"]
+    A = np.vstack([u.koli_hacim_m3.to_numpy(), u.koli_maliyet.to_numpy()])
+    r = milp(c=-u.koli_kar.to_numpy(),
+             constraints=LinearConstraint(A, -np.inf, [E_STOK_HACIM, E_STOK_BUTCE]),
+             integrality=np.ones(len(u)),
+             bounds=Bounds(0, u.en_cok_koli.to_numpy()))
+    if r.status != 0:
+        raise RuntimeError(f"E3 çözülemedi: {r.message}")
+    return round(float(-r.fun), 2), {a: int(round(x)) for a, x in zip(u.urun, r.x)}
+
+
+def stok_kari() -> Beklenen:
+    return _tek(stok_coz()[0], "TL")
+
+
+def vardiya_coz():
+    """E4: x[kişi, gün] ∈ {0,1}; izin gününde 0; kişi başı ≤ VARDIYA_EN_COK_GUN;
+    her gün ≥ en_az_kisi; min Σ ücret. Döner: (toplam_ucret, {kişi: [günler]})."""
+    from scipy.optimize import Bounds, LinearConstraint, milp
+    import numpy as np
+    from backend.ingest.sample import VARDIYA_EN_COK_GUN
+
+    t = planlama()
+    p, ih = t["personel"], t["vardiya_ihtiyac"]
+    kisiler, gunler = list(p.personel), list(ih.gun)
+    idx = [(k, g) for k in kisiler for g in gunler]
+    ucret = dict(zip(p.personel, p.gunluk_ucret))
+    izin = dict(zip(p.personel, p.izin_gunu))
+    c = np.array([ucret[k] for k, _ in idx], dtype=float)
+    satirlar, alt, ust = [], [], []
+    for k in kisiler:
+        satirlar.append([1.0 if kk == k else 0.0 for kk, _ in idx])
+        alt.append(0); ust.append(VARDIYA_EN_COK_GUN)
+    for g, n in zip(ih.gun, ih.en_az_kisi):
+        satirlar.append([1.0 if gg == g else 0.0 for _, gg in idx])
+        alt.append(n); ust.append(np.inf)
+    ub = np.array([0.0 if izin[k] == g else 1.0 for k, g in idx])
+    r = milp(c=c, constraints=LinearConstraint(np.array(satirlar), alt, ust),
+             integrality=np.ones(len(idx)), bounds=Bounds(0, ub))
+    if r.status != 0:
+        raise RuntimeError(f"E4 çözülemedi: {r.message}")
+    plan = {k: [g for (kk, g), x in zip(idx, r.x) if kk == k and x > 0.5] for k in kisiler}
+    return round(float(r.fun), 2), plan
+
+
+def vardiya_maliyeti() -> Beklenen:
+    return _tek(vardiya_coz()[0], "TL")
+
+
+# ── E. Zaman serisi ─────────────────────────────────────────────────
+TAHMIN_AYLARI = (1, 2, 3)          # 2025 Ocak–Mart
+
+
+@lru_cache(maxsize=1)
+def _ciro_tam() -> pd.DataFrame:
+    from backend.ingest.sample import gunluk_ciro_tam
+    return gunluk_ciro_tam()
+
+
+def _aylik(yil: int) -> dict[int, float]:
+    d = _ciro_tam()
+    d = d[(d.tarih.dt.year == yil) & d.tarih.dt.month.isin(TAHMIN_AYLARI)]
+    return {int(a): float(v) for a, v in d.groupby(d.tarih.dt.month).ciro.sum().items()}
+
+
+def tahmin_gercek() -> dict[int, float]:
+    """GİZLİ: 2025 Ocak–Mart gerçekleşen aylık ciro (kataloğa yazılmaz)."""
+    return _aylik(2025)
+
+
+def tahmin_naive() -> dict[int, float]:
+    """Mevsimsel naive: 'geçen yılın aynı ayı'. TEMİZ 2024 değerleriyle
+    (tuzaksız) — modele karşı en güçlü hâliyle kıyaslanır."""
+    return _aylik(2024)
+
+
+def mape(tahmin: dict[int, float], gercek: dict[int, float]) -> float:
+    return 100 * sum(abs(tahmin[a] - gercek[a]) / gercek[a] for a in gercek) / len(gercek)
+
+
+def naive_mape() -> float:
+    return mape(tahmin_naive(), tahmin_gercek())
+
+
+def test_donemi_naive_mape() -> Beklenen:
+    """E10: 2024 Ekim–Aralık'ta 'geçen yılın aynı ayı' yönteminin MAPE'si
+    (%), modelin GÖRDÜĞÜ tabloyla. Deterministik: modelin kendi modeline
+    bağlı değil. (Uç gün Mart'ta, eksik hafta Ağustos'ta — test dönemine
+    ve kıyas aylarına girmiyor; testte kilitli.)"""
+    d = planlama()["gunluk_ciro"]
+    ay = d.groupby([d.tarih.dt.year, d.tarih.dt.month]).ciro.sum()
+    hata = [abs(ay[(2023, m)] - ay[(2024, m)]) / ay[(2024, m)] for m in (10, 11, 12)]
+    return _tek(round(100 * sum(hata) / 3, 2), "%")
+
+def gun_medyan_ciro() -> Beklenen:
+    """E8: haftanın günlerine göre MEDYAN günlük ciro, kayıtlı günlerle.
+
+    Ortalama değil medyan: model uç günü (E9 tuzağı) temizlese de
+    temizlemese de cevap aynı kalsın — ölçülen yorum farkı değil doğruluk.
+    Ölçüldü: uç gün çıkarılınca Perşembe medyanı %0,017 değişiyor."""
+    from backend.ingest.sample import GUNLER
+    d = planlama()["gunluk_ciro"]
+    ort = d.groupby(d.tarih.dt.dayofweek).ciro.median()
+    return [{"kirilim": {"gun": GUNLER[i]}, "deger": round(float(v), 2), "birim": "TL"}
+            for i, v in ort.items()]
+
+
 # Metin değerli beklentiler (`tip: deger_var` kuralı) — sayı değil, dize listesi.
 def _en_cok_siparis_iletisim() -> list[str]:
     i = iletisim()
@@ -311,6 +506,8 @@ FONKSIYONLAR: dict[str, Callable[[], Beklenen]] = {
         buyuk_siparis_sayisi, aktif_musteri_2023, sehir_en_cok,
         sozlesmeli_siparis_sayisi,
         gecersiz_tckn_sayisi, gmail_sayisi, g4_tutar_2024,
+        butce_dagitimi, sevkiyat_maliyeti, sevkiyat_izmir_dusuk, stok_kari,
+        vardiya_maliyeti, gun_medyan_ciro, test_donemi_naive_mape,
     ]
 }
 

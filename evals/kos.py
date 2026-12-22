@@ -52,7 +52,7 @@ from backend.agent.llm import LLMBackend, LLMError, build_backend  # noqa: E402
 from backend.agent.session import AgentSession  # noqa: E402
 from backend.ingest.normalize import slug  # noqa: E402
 from backend.ingest.sample import yukle as ornek_veri_yukle  # noqa: E402
-from backend.ingest.sample import yukle_iletisim  # noqa: E402
+from backend.ingest.sample import yukle_iletisim, yukle_planlama  # noqa: E402
 from evals.gateway import SizintiIzleyici  # noqa: E402
 from backend.sandbox.manager import manager  # noqa: E402
 from evals.metrikler import sorulari_yukle  # noqa: E402
@@ -122,6 +122,10 @@ async def bir_kosu(
         await asyncio.to_thread(ornek_veri_yukle, sid)
         if g_sorusu:
             await asyncio.to_thread(yukle_iletisim, sid)
+        # E (Aşama 2): tahmin serisi + optimizasyon tabloları. A–G'nin
+        # kataloğu değişmesin diye yalnız E sorularında yüklenir.
+        if soru.get("kategori") == "E":
+            await asyncio.to_thread(yukle_planlama, sid)
         oturum = AgentSession(sid)
 
         async def _tuket() -> None:

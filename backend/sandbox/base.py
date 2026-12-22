@@ -32,6 +32,7 @@ class PipeKernel(abc.ABC):
 
     def __init__(self, session_id: str, data_dir: Path, artifacts_dir: Path):
         self.session_id = session_id
+        self.surumler: dict = {}  # el sıkışmada imajdan gelir (protokol v7)
         self.data_dir = data_dir
         self.artifacts_dir = artifacts_dir
         self._proc: asyncio.subprocess.Process | None = None
@@ -105,12 +106,15 @@ class PipeKernel(abc.ABC):
                 f"  docker build -t {config.SANDBOX_IMAGE} ./sandbox_image"
             )
 
+        # v7: imajdaki kütüphane sürümleri. Eksik olan None gelir.
+        self.surumler = hello.get("surumler") or {}
         log.info(
-            "kernel hazır — %s session=%s pid=%s protokol=v%s",
+            "kernel hazır — %s session=%s pid=%s protokol=v%s sürümler=%s",
             type(self).__name__,
             self.session_id,
             hello.get("pid"),
             surum,
+            self.surumler,
         )
 
     async def stop(self) -> None:

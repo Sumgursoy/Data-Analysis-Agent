@@ -36,7 +36,24 @@ from pathlib import Path
 # imajı yeniden build etmen gerekir; aksi halde container eski sürümü
 # çalıştırır. Sürümü artır ki backend bayat imajı açılışta yakalasın.
 #   docker build -t analyst-sandbox:latest ./sandbox_image
-PROTOCOL_VERSION = 6
+PROTOCOL_VERSION = 7
+# v7: `ready` mesajı kurulu kütüphane sürümlerini de bildirir (Aşama 2,
+# ortools eklendi). Eksik kütüphane None görünür — imaj eski kalırsa log'da
+# ve testte hemen fark edilir.
+SURUM_KUTUPHANELERI = ("ortools", "statsmodels", "scipy", "pandas", "numpy",
+                       "scikit-learn", "duckdb")
+
+
+def _surumler() -> dict:
+    from importlib.metadata import PackageNotFoundError, version
+
+    sonuc = {}
+    for ad in SURUM_KUTUPHANELERI:
+        try:
+            sonuc[ad] = version(ad)
+        except PackageNotFoundError:
+            sonuc[ad] = None
+    return sonuc
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 ARTIFACTS_DIR = Path(os.environ.get("ARTIFACTS_DIR", "/artifacts"))
@@ -274,7 +291,8 @@ def main() -> None:
     # Backend "hazırım" sinyalini bekliyor.
     print(
         json.dumps(
-            {"op": "ready", "pid": os.getpid(), "protocol": PROTOCOL_VERSION}
+            {"op": "ready", "pid": os.getpid(), "protocol": PROTOCOL_VERSION,
+             "surumler": _surumler()}
         ),
         flush=True,
     )

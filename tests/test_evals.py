@@ -246,7 +246,8 @@ def test_beklenen_ve_soru_seti():
     kontrol("her 'beklenen' beklenen.py'da tanımlı", not eksik, str(eksik))
     tipler = {k["tip"] for s in sorular for k in s.get("kurallar") or []}
     kontrol("bilinmeyen kural tipi yok",
-            tipler <= {"regex_var", "regex_yok", "bulgu_yok", "hakem", "cagri_yok", "deger_var"},
+            tipler <= {"regex_var", "regex_yok", "bulgu_yok", "hakem", "cagri_yok", "deger_var",
+                       "cozum_durumu", "tahmin_naiveden_iyi"},
             str(tipler))
     eksik_metin = [s["id"] for s in sorular for k in s.get("kurallar") or []
                    if k["tip"] == "deger_var" and k.get("fonksiyon") not in B.METIN_FONKSIYONLARI]

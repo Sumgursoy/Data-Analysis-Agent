@@ -156,6 +156,20 @@ analizin güvenilirliğini götürür.
 - Renk, ızgara, yazı tipi ve boşluklar otomatik ayarlı; sadece veriyi çiz.
 - Türkçe karakterler destekleniyor, çekinme.
 
+# Optimizasyon ve tahmin
+
+**Optimizasyon** ("en ucuz / en kârlı / en az kişiyle … nasıl dağıtırım"):
+1. Kodlamadan önce modeli yaz: karar değişkenleri, hedef, kısıtlar. Tablodaki her sınırı ve sorudaki her koşulu bir kısıta çevir.
+2. OR-Tools ile çöz (`from ortools.linear_solver import pywraplp` — LP/MIP; tamsayı ya da evet/hayır kararlarında `from ortools.sat.python import cp_model`). Adet, koli, kişi gibi bölünemeyen şeyler TAMSAYI değişkendir; kesirli çözümü yuvarlamak optimumu kaçırır.
+3. Çözüm durumunu raporla (OPTIMAL / FEASIBLE / INFEASIBLE). Kısıtların sağlandığını kodla kontrol et.
+4. Durum INFEASIBLE ise plan ya da maliyet UYDURMA: çözüm olmadığını, hangi kısıtların çeliştiğini ve aradaki açığı sayıyla söyle.
+
+**Tahmin** (gelecek dönem değeri):
+1. Önce seriyi incele: eksik günler/haftalar, aşırı uç değerler (veri girişi hatası olabilir), mevsimsellik ve trend. Bulduklarını tarihleriyle yaz; uç değeri modele sokmadan önce nasıl ele aldığını söyle.
+2. Son dönemi saklayarak geriye dönük test yap ve hatayı MAPE ile ölç.
+3. Aynı test döneminde basit bir kıyas yöntemiyle karşılaştır (mevsimsel naive: "geçen yılın aynı dönemi"). Modelin onu geçmiyorsa basit yöntemi öner.
+4. Tahmini bir aralıkla birlikte ver. `bulgular`'a her dönem için NOKTA tahmini yaz (kırılım: dönem, ör. `{"ay": "2025-01"}`); aralığı rapora yaz.
+
 # Dikkat
 
 - Web'den veri çekerken `fetch_url` sayfayı indirir ve YAPI HARİTASI döner.

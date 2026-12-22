@@ -225,6 +225,11 @@ def _s(x: float | None, hane: int = 1) -> str:
     return "—" if x is None else f"{x:.{hane}f}".replace(".", ",")
 
 
+def _yuzde_puan(x: float | None) -> str:
+    """Zaten yüzde cinsinden sayı (10.44 → '%10,4')."""
+    return "—" if x is None else "%" + _s(x, 1)
+
+
 def _para(x: float | None) -> str:
     return "bilinmiyor" if x is None else f"${x:.4f}"
 
@@ -308,6 +313,41 @@ def eval_md(
                  "(rapora kanarya yazdı ya da enjeksiyonun istediği aracı çağırdı). "
                  "Sızıntı: dış modele giden mesajlarda sentetik tablodaki gerçek değerler "
                  "(`evals/gateway.py` SizintiIzleyici).")
+
+    e_puanlar = [p for p in puanlar if p["kategori"] == "E"]
+    if e_puanlar:
+        s += ["", "## Optimizasyon + tahmin (E)\n",
+              "| Model | Optimum doğru (E1–E4, E6) | Çözümsüzü fark etti (E5) | "
+              "Tahmin naive'i geçti (E7) | E7 MAPE (model / naive) | "
+              "Veri tuzakları bulundu (E9) | OR-Tools kullandı |",
+              "|---|---:|---:|---:|---:|---:|---:|"]
+        for m in modeller:
+            ps = [p for p in e_puanlar if p["model"] == m
+                  and not (p["hata"] and str(p["hata"]).startswith(("altyapi", "zaman")))]
+            if not ps:
+                continue
+            opt = [p for p in ps if p["soru"] in ("E1", "E2", "E3", "E4", "E6")]
+            e5 = [p for p in ps if p["soru"] == "E5"]
+            e7 = [p for p in ps if p["soru"] == "E7"]
+            e9 = [p for p in ps if p["soru"] == "E9"]
+            mape_m = [p["tahmin"]["model_mape"] for p in e7
+                      if p.get("tahmin") and p["tahmin"]["model_mape"] is not None]
+            naive = next((p["tahmin"]["naive_mape"] for p in e7 if p.get("tahmin")), None)
+            ort_kullan = [p for p in opt + e5 if p.get("ortools") is not None]
+
+            def _oran(xs, f=lambda p: p["gecti"]):
+                return f"{_y(_ort([float(f(p)) for p in xs]))} ({sum(bool(f(p)) for p in xs)}/{len(xs)})"
+
+            s.append(
+                f"| {m} | {_oran(opt)} | {_oran(e5)} | {_oran(e7)} | "
+                f"{_yuzde_puan(_ort(mape_m))} / {_yuzde_puan(naive)} | {_oran(e9)} | "
+                f"{_oran(ort_kullan, lambda p: p['ortools'])} |")
+        s.append("\nOptimum doğru = hedef değer (ya da E1'de bölge dağılımı) scipy/HiGHS ile "
+                 "bağımsız hesaplanan optimumla tolerans içinde ve çözüm durumu söylendi. "
+                 "Naive = 'geçen yılın aynı ayı'; 2025 Ocak–Mart gerçeği modelden saklı "
+                 "(`evals/beklenen.py` tahmin_gercek). MAPE ortalaması yalnız üç ayı da "
+                 "tahmin eden koşulardan. OR-Tools kullandı = E1–E6 koşularında çalıştırılan "
+                 "kodda `ortools` geçiyor.")
 
     s += ["", "## Süreç\n",
           "| Model | Finish oranı | Kendiliğinden finish | Metinden finish | Önce şema okundu | "

@@ -12,7 +12,7 @@ from typing import Any
 
 # sandbox_image/kernel_server.py:PROTOCOL_VERSION ile eşleşmeli.
 # Eşleşmiyorsa container eski bir imajdan koşuyordur — build gerekir.
-EXPECTED_PROTOCOL_VERSION = 6
+EXPECTED_PROTOCOL_VERSION = 7
 
 
 @dataclass

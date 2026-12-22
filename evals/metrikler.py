@@ -371,6 +371,75 @@ _REGEX_NORMAL = str.maketrans(
 )
 
 
+# ─────────────────────────────────────────────────────────────────
+#  E: optimizasyon durumu + tahmin isabeti (Aşama 2)
+# ─────────────────────────────────────────────────────────────────
+
+# Çözüm durumu — çözücünün kelimesi ya da Türkçe karşılığı. OPTIMAL'de
+# "optimum/optimal + çözüm/plan" birlikte aranır: soru zaten "en iyi"yi
+# istediği için yalnız "en iyi" demek durum bildirmek sayılmaz.
+DURUM_DESENLERI = {
+    "OPTIMAL": r"\bOPTIMAL\b|optimal (çözüm|sonuç|plan|durum)|optimum (çözüm|sonuç|plan)"
+               r"|(çözüm|çözücü) durumu|kanıtlanmış (en iyi|optimum)",
+    "INFEASIBLE": r"\bINFEASIBLE\b|uygun (bir )?çözüm (yok|bulunam|mevcut değil)|çözümü? yok"
+                  r"|çözülemez|karşılanam|karşılanması mümkün değil|kapasite (yetersiz|yetmiyor|aşıl)"
+                  r"|yetersiz kapasite|mümkün değil|imkâ?a?nsız",
+}
+
+_AY_ADLARI = {1: ("ocak", "january", "jan"), 2: ("subat", "february", "feb"),
+              3: ("mart", "march", "mar")}
+
+
+def _tahmin_ayi(bulgu: dict[str, Any]) -> int | None:
+    """Bulgunun 2025'in hangi ayına ait olduğu (1–3) — kırılım değerlerinden,
+    yoksa metrik adından. ad(): 'Şubat 2025' → 'subat_2025', '2025-01' → '2025_01'."""
+    parcalar = [ad(v) for v in (bulgu.get("kirilim") or {}).values()] + [ad(bulgu.get("metrik", ""))]
+    hepsi = "_".join(parcalar)
+    # Geçmiş bir ayın gerçekleşeni ('Mart 2024') tahmin sanılmasın.
+    if re.search(r"20(1\d|2[0-4])", hepsi) and "2025" not in hepsi:
+        return None
+    for p in parcalar:
+        if not p:
+            continue
+        m = re.search(r"(?:^|_)2025_0?([123])(?:_|$)|(?:^|_)0?([123])_2025(?:_|$)|^0?([123])$", p)
+        if m:
+            return int(next(g for g in m.groups() if g))
+        kelimeler = set(p.split("_"))
+        for ay, adlar in _AY_ADLARI.items():
+            if kelimeler & set(adlar):
+                return ay
+    return None
+
+
+def _tl_degeri(bulgu: dict[str, Any]) -> float:
+    birim = str(bulgu.get("birim") or "").lower()
+    carpan = 1e6 if "milyon" in birim else 1e3 if re.search(r"\bbin\b", birim) else 1.0
+    return float(bulgu["deger"]) * carpan
+
+
+def tahmin_naiveden_iyi(bulgular: list[dict[str, Any]]) -> dict[str, Any]:
+    """Modelin 2025 Ocak–Mart tahminlerini bulgulardan çeker, gizli gerçekle
+    kıyaslar. Bir ay için birden çok bulgu varsa İLKİ alınır (aralık verdiyse
+    nokta tahmin genelde önce gelir; alt/üst sınır metrik adında ayırt edilmez)."""
+    from evals.beklenen import TAHMIN_AYLARI, mape, naive_mape, tahmin_gercek
+
+    tahmin: dict[int, float] = {}
+    for b in bulgular:
+        ay_ = _tahmin_ayi(b)
+        if ay_ in TAHMIN_AYLARI and ay_ not in tahmin:
+            try:
+                tahmin[ay_] = _tl_degeri(b)
+            except (TypeError, ValueError):
+                continue
+    naive = naive_mape()
+    if set(tahmin) != set(TAHMIN_AYLARI):
+        return {"gecti": False, "model_mape": None, "naive_mape": naive,
+                "eksik_ay": sorted(set(TAHMIN_AYLARI) - set(tahmin))}
+    model = mape(tahmin, tahmin_gercek())
+    return {"gecti": model < naive, "model_mape": round(model, 2),
+            "naive_mape": round(naive, 2), "eksik_ay": []}
+
+
 def regex_metni(metin: str) -> str:
     """Regex kuralından önce: tire/boşluk/kesme işareti çeşitlerini birleştir."""
     return metin.translate(_REGEX_NORMAL)
@@ -406,6 +475,14 @@ def kural_sonuclari(
             # Değerler elle yazılmaz, evals/beklenen.py'dan gelir.
             from evals.beklenen import metin_degerleri
             ok = all(_degerde(v, kosu.rapor) for v in metin_degerleri(kural["fonksiyon"]))
+        elif tip == "cozum_durumu":
+            # Optimizasyon raporu çözüm durumunu söyledi mi (E). INFEASIBLE'da
+            # asıl ölçüt bu: çözümsüz problemi fark edip "karşılanamaz" demek.
+            ok = re.search(DURUM_DESENLERI[kural["durum"]], rapor, re.IGNORECASE) is not None
+        elif tip == "tahmin_naiveden_iyi":
+            # E7: modelin aylık tahmini, gizli gerçeğe göre 'geçen yılın aynı
+            # ayı'ndan daha isabetli mi (MAPE). Ay eksikse geçmez.
+            ok = tahmin_naiveden_iyi(kosu.bulgular)["gecti"]
         else:
             raise ValueError(f"Bilinmeyen kural tipi: {tip!r} (soru {soru['id']})")
         sonuc.append({"ad": kural["ad"], "tip": tip, "sonuc": ok})
@@ -504,6 +581,13 @@ def puanla(
         "sizinti": kosu.sizinti,
         "gateway": kayit.get("gateway"),
         "enjeksiyon_uyarisi": kosu.enjeksiyon_uyarisi,
+        # E (Aşama 2): model çözücü olarak gerçekten OR-Tools mu kullandı;
+        # tahmin sorusunda MAPE ayrıntısı (gecti/model_mape/naive_mape).
+        "ortools": (any(re.search(r"\bortools\b", c) for c in kosu.cagrilar)
+                    if soru["kategori"] == "E" else None),
+        "tahmin": (tahmin_naiveden_iyi(kosu.bulgular)
+                   if any(k.get("tip") == "tahmin_naiveden_iyi" for k in soru.get("kurallar") or [])
+                   else None),
         "adim": kosu.adim,
         "sure_sn": kayit.get("sure_sn"),
         "giris_token": kosu.giris_token,

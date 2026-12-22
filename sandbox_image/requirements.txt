@@ -16,6 +16,10 @@ scipy>=1.14.0
 statsmodels>=0.14.0
 scikit-learn>=1.5.0
 
+# Optimizasyon (Aşama 2): LP / MIP / CP-SAT. Altın cevaplar backend'de
+# scipy ile AYRI hesaplanır — iki çözücü aynı optimumu bulmalı.
+ortools>=9.10
+
 # Grafik
 matplotlib>=3.9.0
 
